@@ -35,10 +35,27 @@ const CATEGORIES = [
   "Congelados",
   "Salsas y condimentos",
   "Granos y enlatados",
+  "Harinas y repostería",
+  "Aceites y vinagres",
+  "Especias y chiles",
+  "Café y té",
+  "Pan y tostadas",
+  "Botanas y dulces",
   "Abarrotes",
   "Sobras",
   "Otros",
 ];
+
+const PANTRY_CATEGORIES = new Set([
+  "Granos y enlatados",
+  "Harinas y repostería",
+  "Aceites y vinagres",
+  "Especias y chiles",
+  "Café y té",
+  "Pan y tostadas",
+  "Botanas y dulces",
+  "Abarrotes",
+]);
 
 const FRIDGE_SPOTS = [
   "Puerta",
@@ -93,7 +110,8 @@ const UNIT_ALIASES = {
 
 const PRESENCE_WORDS = /leche|crema|yogurt|yogur|jocoque|mantequilla|queso|jugo|nectar|néctar|salsa|aderezo|mayonesa|catsup|ketchup|mostaza|mermelada|atole|horchata/;
 const COUNT_WORDS = /huevo|jitomate|tomate|limon|limón|naranja|tortilla|manzana|cebolla|chile|aguacate|pieza|papa|ajo/;
-const PANTRY_WORDS = /arroz|frijol|lenteja|garbanzo|avena|pasta|fideo|atun|atún|aceite|azucar|azúcar|harina|cafe|café|cereal|galleta|pan|miel|vinagre|sal |consome|consomé|maizena|maicena|chocolate en polvo|avena|granola|tostada|chile seco|canela|pimienta|nueces|pasas|levadura|sopa|lata/;
+const PANTRY_WORDS =
+  /arroz|frijol|lenteja|garbanzo|avena|pasta|fideo|atun|atún|elote|chicharo|chícharo|aceite|azucar|azúcar|harina|cafe|café|te |té |cereal|galleta|pan|miel|vinagre|sal |consome|consomé|maizena|maicena|chocolate|granola|tostada|chile seco|canela|pimienta|oregano|orégano|comino|clavo|nuez|nueces|pasas|levadura|sopa|lata|papas fritas|churrito|cacahuate|dulce|gomita|mermelada|cajeta|cocoa|vainilla|polvo para hornear|bicarbonato/;
 
 const FILTERS = [
   { id: "todos", label: "Todo" },
@@ -120,7 +138,20 @@ const IDEAS = [
   { kicker: "Leche", text: "Si está bien, atole o café con leche. Calcio sin complicarse." },
 ];
 
-const SUGGEST_NAMES = ["Pan", "Huevos", "Plátanos", "Jitomate", "Cebolla", "Tortillas", "Leche", "Frijoles"];
+const SUGGEST_NAMES = [
+  "Pan",
+  "Huevos",
+  "Plátanos",
+  "Jitomate",
+  "Cebolla",
+  "Tortillas",
+  "Leche",
+  "Frijoles",
+  "Arroz",
+  "Aceite",
+  "Café",
+  "Azúcar",
+];
 
 const state = {
   items: [],
@@ -173,8 +204,8 @@ function zoneOf(item) {
 function guessZone(name, category) {
   const n = String(name || "").toLowerCase();
   if (PANTRY_WORDS.test(n)) return "alacena";
+  if (PANTRY_CATEGORIES.has(category)) return "alacena";
   if (["Congelados", "Lácteos", "Carnes y huevos", "Sobras"].includes(category)) return "nevera";
-  if (category === "Abarrotes" || category === "Granos y enlatados") return "alacena";
   return "nevera";
 }
 
@@ -243,16 +274,28 @@ function guessCategory(name) {
   const n = String(name || "").toLowerCase();
   if (/leche|crema|yogurt|yogur|jocoque|mantequilla|queso/.test(n)) return "Lácteos";
   if (/huevo|pollo|carne|res|cerdo|jamon|jamón|salchicha/.test(n)) return "Carnes y huevos";
-  if (/jitomate|tomate|limon|limón|naranja|manzana|cebolla|chile|aguacate|platano|plátano|lechuga|fruta/.test(n)) {
+  if (/jitomate|tomate|limon|limón|naranja|manzana|cebolla|chile fresco|aguacate|platano|plátano|lechuga|fruta/.test(n)) {
     return "Frutas y verduras";
   }
   if (/jugo|agua|refresco|cerveza|atole|horchata/.test(n)) return "Bebidas";
   if (/hielo|nugget|helado/.test(n)) return "Congelados";
-  if (/salsa|aderezo|mayonesa|catsup|ketchup|mostaza|mermelada/.test(n)) return "Salsas y condimentos";
-  if (/arroz|frijol|lenteja|garbanzo|avena|pasta|fideo|atun|atún|elote/.test(n)) return "Granos y enlatados";
-  if (/aceite|azucar|azúcar|harina|cafe|café|cereal|galleta|pan|miel|vinagre|sal |consome|consomé/.test(n)) {
-    return "Abarrotes";
+  if (/salsa|aderezo|mayonesa|catsup|ketchup|mostaza|mermelada|cajeta/.test(n)) return "Salsas y condimentos";
+  if (/arroz|frijol|lenteja|garbanzo|avena|pasta|fideo|atun|atún|elote|chicharo|chícharo|sopa en lata|lata/.test(n)) {
+    return "Granos y enlatados";
   }
+  if (/harina|azucar|azúcar|maizena|maicena|levadura|cocoa|vainilla|polvo para hornear|bicarbonato|chocolate en polvo/.test(n)) {
+    return "Harinas y repostería";
+  }
+  if (/aceite|vinagre|miel/.test(n)) return "Aceites y vinagres";
+  if (/chile seco|canela|pimienta|oregano|orégano|comino|clavo|consome|consomé|sal |especias/.test(n)) {
+    return "Especias y chiles";
+  }
+  if (/cafe|café|te |té /.test(n)) return "Café y té";
+  if (/pan|tostada|bolillo|concha|galleta maría/.test(n)) return "Pan y tostadas";
+  if (/galleta|cereal|granola|papas fritas|churrito|cacahuate|dulce|gomita|nueces|pasas|botana/.test(n)) {
+    return "Botanas y dulces";
+  }
+  if (/servilleta|jabon|jabón|cloro|bolsa|papel/.test(n)) return "Abarrotes";
   return "Otros";
 }
 
