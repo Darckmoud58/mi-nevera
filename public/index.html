@@ -49,12 +49,12 @@
         <span>en nevera</span>
       </article>
       <article>
-        <strong id="statLow">0</strong>
-        <span>por reponer</span>
+        <strong id="statPantry">0</strong>
+        <span>en alacena</span>
       </article>
       <article>
-        <strong id="statExpiry">0</strong>
-        <span>por caducar</span>
+        <strong id="statLow">0</strong>
+        <span>por reponer</span>
       </article>
     </section>
 
@@ -63,7 +63,7 @@
         <div class="toolbar">
           <label class="search">
             <span class="sr-only">Buscar producto</span>
-            <input id="searchInput" type="search" placeholder="Buscar leche, huevos, jitomate…" autocomplete="off" />
+            <input id="searchInput" type="search" placeholder="Buscar leche, huevos, arroz…" autocomplete="off" />
           </label>
           <div class="chips" id="filterChips" role="tablist" aria-label="Filtros"></div>
         </div>
@@ -78,19 +78,19 @@
       <section class="view" id="view-compras" data-view="compras">
         <div class="panel-intro">
           <h2>Lista de compras</h2>
-          <p>Dile qué y cuántas. Si no dices el número, te lo pregunta. Al tachar “ya lo compré”, esa cantidad entra al inventario.</p>
+          <p>Anota lo que falta. Si no sabes cuánto, déjalo en blanco y lo decides al comprar. Al tachar, entra a nevera o alacena.</p>
         </div>
         <form class="shop-add" id="shopAddForm" autocomplete="off">
           <label class="sr-only" for="shopAddName">Producto</label>
-          <input id="shopAddName" maxlength="80" placeholder="¿Qué hay que traer? Ej. cebolla" required />
+          <input id="shopAddName" class="shop-name" maxlength="80" placeholder="¿Qué falta? Ej. huevo, jitomate, arroz" required />
           <label class="sr-only" for="shopAddQty">Cantidad</label>
-          <input id="shopAddQty" type="number" min="1" step="1" inputmode="numeric" placeholder="¿Cuántas?" title="¿Cuántas?" />
+          <input id="shopAddQty" type="number" min="0" step="any" inputmode="decimal" placeholder="Al comprar" title="Vacío = se decide en el súper" />
           <label class="sr-only" for="shopAddUnit">Unidad</label>
-          <select id="shopAddUnit">
-            <option value="pzas">pzas</option>
-            <option value="paquetes">paquetes</option>
-            <option value="bolsas">bolsas</option>
-            <option value="docena">docena</option>
+          <select id="shopAddUnit"></select>
+          <label class="sr-only" for="shopAddZone">Dónde va</label>
+          <select id="shopAddZone">
+            <option value="nevera">Nevera</option>
+            <option value="alacena">Alacena</option>
           </select>
           <button type="submit" class="btn primary">Agregar</button>
         </form>
@@ -102,25 +102,32 @@
         <form class="form" id="itemForm" autocomplete="off">
           <div class="panel-intro">
             <h2 id="formTitle">Registrar producto</h2>
-            <p>Leche y crema: solo si hay o no. Huevos y jitomates: se cuentan.</p>
+            <p>Nevera o alacena. Leche: hay o no. Huevos y arroz: se cuentan, también en kg.</p>
           </div>
           <input type="hidden" id="itemId" />
           <input type="hidden" id="itemTracking" value="hay" />
           <input type="hidden" id="itemQty" value="1" />
           <label>
             Nombre
-            <input id="itemName" name="name" required maxlength="80" placeholder="Ej. Crema Lala, huevos, jitomate" />
+            <input id="itemName" name="name" required maxlength="80" placeholder="Ej. Crema Lala, huevos, arroz" />
           </label>
           <div class="grid-2">
             <label>
-              Categoría
-              <select id="itemCategory" name="category"></select>
+              Dónde vive
+              <select id="itemZone" name="zone">
+                <option value="nevera">Nevera</option>
+                <option value="alacena">Alacena</option>
+              </select>
             </label>
             <label>
               Ubicación
               <select id="itemLocation" name="location"></select>
             </label>
           </div>
+          <label>
+            Categoría
+            <select id="itemCategory" name="category"></select>
+          </label>
           <fieldset class="mode-box">
             <legend>¿Cómo lo controlas?</legend>
             <div class="mode-pick">
@@ -142,7 +149,7 @@
             <div class="grid-3">
               <label>
                 Cantidad
-                <input id="itemCountQty" name="countQty" type="number" min="0" step="1" value="1" />
+                <input id="itemCountQty" name="countQty" type="number" min="0" step="any" inputmode="decimal" value="1" />
               </label>
               <label>
                 Unidad
@@ -163,7 +170,7 @@
             <input id="itemNotes" name="notes" maxlength="120" placeholder="Marca, sabor o para quién es" />
           </label>
           <div class="form-actions">
-            <button type="submit" class="btn primary" id="saveBtn">Guardar en nevera</button>
+            <button type="submit" class="btn primary" id="saveBtn">Guardar</button>
             <button type="button" class="btn ghost" id="cancelEditBtn" hidden>Cancelar edición</button>
           </div>
         </form>
@@ -177,17 +184,43 @@
         <div id="hogarBody"></div>
       </section>
 
+      <section class="view" id="view-hay" data-view="hay">
+        <div class="glance-head">
+          <h2 id="glanceTitle">Esto hay ahora</h2>
+          <p id="glanceHint">Sin abrir la puerta: nevera y alacena, de un vistazo.</p>
+          <div class="chips" id="glanceChips" role="tablist" aria-label="Dónde mirar"></div>
+        </div>
+        <div class="glance-body" id="glanceBody"></div>
+      </section>
+
       <section class="view" id="view-qr" data-view="qr">
         <div class="qr-card">
-          <h2>Código para la nevera</h2>
+          <h2>QR para no abrir</h2>
           <p>
-            Imprime o guarda este QR y pégalo en la puerta. Al escanearlo se abre el inventario
-            para ver qué hay y qué falta.
+            Pega cada código en su puerta. Al escanearlo ves qué <strong>HAY</strong> en nevera y alacena,
+            sin abrir. Útil al llegar del súper o antes de cocinar.
           </p>
-          <img id="qrImage" width="280" height="280" alt="Código QR de Mi Nevera" />
+          <div class="qr-grid">
+            <article class="qr-sticker">
+              <h3>Casa</h3>
+              <p>Nevera + alacena</p>
+              <img id="qrCasa" width="220" height="220" alt="QR de lo que hay en casa" />
+            </article>
+            <article class="qr-sticker">
+              <h3>Nevera</h3>
+              <p>Solo el refri</p>
+              <img id="qrNevera" width="220" height="220" alt="QR de la nevera" />
+            </article>
+            <article class="qr-sticker">
+              <h3>Alacena</h3>
+              <p>Despensa seca</p>
+              <img id="qrAlacena" width="220" height="220" alt="QR de la alacena" />
+            </article>
+          </div>
           <p class="qr-url" id="qrUrl"></p>
           <div class="form-actions">
-            <button type="button" class="btn primary" id="printQrBtn">Imprimir QR</button>
+            <button type="button" class="btn primary" id="openGlanceBtn">Ver qué hay ahora</button>
+            <button type="button" class="btn ghost" id="printQrBtn">Imprimir QR</button>
             <button type="button" class="btn ghost" id="copyLinkBtn">Copiar enlace</button>
           </div>
         </div>
@@ -282,6 +315,6 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script src="./js/app.js?v=22" type="module"></script>
+    <script src="./js/app.js?v=23" type="module"></script>
   </body>
 </html>

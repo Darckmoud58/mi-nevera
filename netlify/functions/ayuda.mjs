@@ -53,6 +53,7 @@ function snapshot(items) {
       dias: days,
       estado,
       ubicacion: item.location || "",
+      zona: item.zone === "alacena" ? "alacena" : "nevera",
     };
   });
 }

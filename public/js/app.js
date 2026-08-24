@@ -34,11 +34,13 @@ const CATEGORIES = [
   "Bebidas",
   "Congelados",
   "Salsas y condimentos",
+  "Granos y enlatados",
+  "Abarrotes",
   "Sobras",
   "Otros",
 ];
 
-const LOCATIONS = [
+const FRIDGE_SPOTS = [
   "Puerta",
   "Estante superior",
   "Estante medio",
@@ -47,14 +49,57 @@ const LOCATIONS = [
   "Congelador",
 ];
 
-const UNITS = ["pzas", "paquetes", "bolsas", "docena"];
+const PANTRY_SPOTS = [
+  "Alacena alta",
+  "Alacena media",
+  "Alacena baja",
+  "Despensa",
+  "Especias",
+  "Botellas",
+];
+
+const LOCATIONS = [...FRIDGE_SPOTS, ...PANTRY_SPOTS];
+
+const UNITS = ["pzas", "kg", "g", "l", "ml", "paquetes", "bolsas", "latas", "cajas", "docena"];
+
+const UNIT_ALIASES = {
+  pza: "pzas",
+  pzas: "pzas",
+  pieza: "pzas",
+  piezas: "pzas",
+  kg: "kg",
+  kilo: "kg",
+  kilos: "kg",
+  g: "g",
+  gr: "g",
+  gramo: "g",
+  gramos: "g",
+  l: "l",
+  lt: "l",
+  litro: "l",
+  litros: "l",
+  ml: "ml",
+  paquete: "paquetes",
+  paquetes: "paquetes",
+  bolsa: "bolsas",
+  bolsas: "bolsas",
+  lata: "latas",
+  latas: "latas",
+  caja: "cajas",
+  cajas: "cajas",
+  docena: "docena",
+  docenas: "docena",
+};
 
 const PRESENCE_WORDS = /leche|crema|yogurt|yogur|jocoque|mantequilla|queso|jugo|nectar|néctar|salsa|aderezo|mayonesa|catsup|ketchup|mostaza|mermelada|atole|horchata/;
-const COUNT_WORDS = /huevo|jitomate|tomate|limon|limón|naranja|tortilla|manzana|cebolla|chile|aguacate|pieza/;
+const COUNT_WORDS = /huevo|jitomate|tomate|limon|limón|naranja|tortilla|manzana|cebolla|chile|aguacate|pieza|papa|ajo/;
+const PANTRY_WORDS = /arroz|frijol|lenteja|garbanzo|avena|pasta|fideo|atun|atún|aceite|azucar|azúcar|harina|cafe|café|cereal|galleta|pan|miel|vinagre|sal |consome|consomé|maizena|maicena|chocolate en polvo|avena|granola|tostada|chile seco|canela|pimienta|nueces|pasas|levadura|sopa|lata/;
 
 const FILTERS = [
   { id: "todos", label: "Todo" },
-  { id: "nevera", label: "Hay" },
+  { id: "nevera", label: "Nevera" },
+  { id: "alacena", label: "Alacena" },
+  { id: "hay", label: "Hay" },
   { id: "bajo", label: "Comprar" },
   { id: "caduca", label: "Caduca" },
   { id: "tirar", label: "Revisar" },
@@ -86,6 +131,7 @@ const state = {
   editingId: null,
   ideaIndex: 0,
   houseReady: false,
+  glance: "casa",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -107,10 +153,9 @@ function daysUntil(dateStr) {
 
 function guessTracking(name, category, unit) {
   const n = String(name || "").toLowerCase();
-  const u = String(unit || "").toLowerCase();
   if (COUNT_WORDS.test(n)) return "cuenta";
   if (PRESENCE_WORDS.test(n)) return "hay";
-  if (["g", "kg", "ml", "l"].includes(u)) return "hay";
+  if (["g", "kg", "ml", "l"].includes(String(unit || "").toLowerCase())) return "cuenta";
   if (["Lácteos", "Bebidas", "Salsas y condimentos", "Sobras"].includes(category)) return "hay";
   return "cuenta";
 }
@@ -119,8 +164,62 @@ function trackingOf(item) {
   return item.tracking || guessTracking(item.name, item.category, item.unit);
 }
 
-function inFridge(item) {
+function zoneOf(item) {
+  if (item?.zone === "alacena" || item?.zone === "nevera") return item.zone;
+  if (PANTRY_SPOTS.includes(item?.location)) return "alacena";
+  return guessZone(item?.name, item?.category);
+}
+
+function guessZone(name, category) {
+  const n = String(name || "").toLowerCase();
+  if (PANTRY_WORDS.test(n)) return "alacena";
+  if (["Congelados", "Lácteos", "Carnes y huevos", "Sobras"].includes(category)) return "nevera";
+  if (category === "Abarrotes" || category === "Granos y enlatados") return "alacena";
+  return "nevera";
+}
+
+function spotsFor(zone) {
+  return zone === "alacena" ? PANTRY_SPOTS : FRIDGE_SPOTS;
+}
+
+function zoneLabel(zone) {
+  return zone === "alacena" ? "Alacena" : "Nevera";
+}
+
+function inStock(item) {
   return Number(item.qty) > 0;
+}
+
+function inFridge(item) {
+  return inStock(item);
+}
+
+function qtyStep(unit) {
+  if (unit === "kg") return 0.5;
+  if (unit === "l") return 0.25;
+  if (unit === "g" || unit === "ml") return 50;
+  return 1;
+}
+
+function roundQty(n, unit) {
+  const step = qtyStep(unit);
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(Math.max(0, num) / step) * step;
+}
+
+function canonicalUnit(raw) {
+  const key = String(raw || "").toLowerCase().trim();
+  return UNIT_ALIASES[key] || (UNITS.includes(key) ? key : "");
+}
+
+function guessUnit(name) {
+  const n = String(name || "").toLowerCase();
+  if (/arroz|azucar|azúcar|harina|frijol|lenteja|papa/.test(n)) return "kg";
+  if (/aceite|leche|jugo|agua/.test(n)) return "l";
+  if (/atun|atún|elote|chicharo|chícharo/.test(n)) return "latas";
+  if (/huevo/.test(n)) return "pzas";
+  return "pzas";
 }
 
 function statusOf(item) {
@@ -150,6 +249,10 @@ function guessCategory(name) {
   if (/jugo|agua|refresco|cerveza|atole|horchata/.test(n)) return "Bebidas";
   if (/hielo|nugget|helado/.test(n)) return "Congelados";
   if (/salsa|aderezo|mayonesa|catsup|ketchup|mostaza|mermelada/.test(n)) return "Salsas y condimentos";
+  if (/arroz|frijol|lenteja|garbanzo|avena|pasta|fideo|atun|atún|elote/.test(n)) return "Granos y enlatados";
+  if (/aceite|azucar|azúcar|harina|cafe|café|cereal|galleta|pan|miel|vinagre|sal |consome|consomé/.test(n)) {
+    return "Abarrotes";
+  }
   return "Otros";
 }
 
@@ -194,14 +297,17 @@ function kitchenNudge(item) {
 }
 
 function shopWhy(item) {
-  const n = plannedBuy(item);
   const unit = item.buyUnit || (trackingOf(item) === "hay" ? "pzas" : item.unit || "pzas");
-  const how = `Traer ${formatQty(n)} ${unit}`;
+  const how = isBuyFlex(item) && !(Number(item.buyQty) > 0) ? "Cantidad al comprar" : `Traer ${formatQty(plannedBuy(item))} ${unit}`;
   if (needsToss(item)) return `Caducó · ${how}`;
   if (item.wanted && inFridge(item)) return `Lo anotaste · ${how}`;
   if (!inFridge(item)) return `Se acabó · ${how}`;
   if (trackingOf(item) === "cuenta") return `Quedan pocas · ${how}`;
   return how;
+}
+
+function isBuyFlex(item) {
+  return Boolean(item.buyFlex) && !(Number(item.buyQty) > 0);
 }
 
 function toast(message) {
@@ -309,7 +415,16 @@ async function load() {
 function normalizeItem(item) {
   const tracking = trackingOf(item);
   const qty = tracking === "hay" ? (Number(item.qty) > 0 ? 1 : 0) : Number(item.qty || 0);
-  return { ...item, tracking, qty };
+  const zone = zoneOf(item);
+  return {
+    ...item,
+    tracking,
+    qty,
+    zone,
+    buyFlex: Boolean(item.buyFlex),
+    buyUnit: canonicalUnit(item.buyUnit) || item.buyUnit || "",
+    unit: item.unit === "hay" ? "hay" : canonicalUnit(item.unit) || item.unit || "pzas",
+  };
 }
 
 function updateSyncPill() {
@@ -324,8 +439,22 @@ function updateSyncPill() {
   pill.classList.toggle("cloud", state.cloud);
 }
 
-function fillSelect(el, values) {
+function fillSelect(el, values, selected = "") {
+  if (!el) return;
   el.innerHTML = values.map((v) => `<option value="${v}">${v}</option>`).join("");
+  if (selected && values.includes(selected)) el.value = selected;
+}
+
+function fillLocationSelect(zone, selected = "") {
+  const spots = spotsFor(zone);
+  fillSelect($("itemLocation"), spots, spots.includes(selected) ? selected : spots[1] || spots[0]);
+}
+
+function syncUnitStep() {
+  const unit = $("itemUnit")?.value || "pzas";
+  const step = String(qtyStep(unit));
+  if ($("itemCountQty")) $("itemCountQty").step = step;
+  if ($("itemMin")) $("itemMin").step = step;
 }
 
 function setTracking(mode, guessed = false) {
@@ -358,8 +487,26 @@ function setView(view) {
   document.querySelectorAll(".dock-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.go === view));
   if (view === "qr") drawQr();
   if (view === "hogar") renderHogar();
+  if (view === "hay") renderGlance();
   if (view === "registrar" && !state.editingId) resetForm();
-  history.replaceState(null, "", view === "inventario" ? "./" : `./#${view}`);
+  const hash = view === "hay" ? glanceHash() : view;
+  history.replaceState(null, "", view === "inventario" ? "./" : `./#${hash}`);
+}
+
+function glanceHash() {
+  if (state.glance === "nevera") return "hay-nevera";
+  if (state.glance === "alacena") return "hay-alacena";
+  return "hay";
+}
+
+function applyHash() {
+  const hash = location.hash.replace("#", "");
+  if (hash === "hay" || hash === "hay-nevera" || hash === "hay-alacena") {
+    state.glance = hash === "hay-nevera" ? "nevera" : hash === "hay-alacena" ? "alacena" : "casa";
+    setView("hay");
+    return;
+  }
+  setView(["inventario", "compras", "registrar", "qr", "hogar"].includes(hash) ? hash : "inventario");
 }
 
 function filteredItems() {
@@ -368,7 +515,9 @@ function filteredItems() {
     .filter((item) => {
       if (q && !`${item.name} ${item.notes || ""} ${item.category}`.toLowerCase().includes(q)) return false;
       const st = statusOf(item);
-      if (state.filter === "nevera") return inFridge(item) && st !== "expired";
+      if (state.filter === "nevera") return zoneOf(item) === "nevera";
+      if (state.filter === "alacena") return zoneOf(item) === "alacena";
+      if (state.filter === "hay") return inFridge(item) && st !== "expired";
       if (state.filter === "bajo") return needsBuy(item);
       if (state.filter === "caduca") return st === "soon" || st === "expired";
       if (state.filter === "tirar") return needsToss(item);
@@ -390,7 +539,7 @@ function itemCard(item, mode) {
       </button>`
     : `<div class="qty">
         <button type="button" data-act="minus" data-id="${item.id}" aria-label="Restar">−</button>
-        <input class="qty-input" type="number" min="0" step="1" inputmode="numeric" data-qty="have" data-id="${item.id}" value="${escapeHtml(formatQty(item.qty))}" aria-label="Cantidad en nevera" />
+        <input class="qty-input" type="number" min="0" step="${qtyStep(item.unit)}" inputmode="decimal" data-qty="have" data-id="${item.id}" value="${escapeHtml(formatQty(item.qty))}" aria-label="Cantidad" />
         <span class="qty-unit">${escapeHtml(item.unit || "pzas")}</span>
         <button type="button" data-act="plus" data-id="${item.id}" aria-label="Sumar">+</button>
       </div>`;
@@ -410,7 +559,8 @@ function itemCard(item, mode) {
       <div class="meta">
         <span class="pill ${st}">${statusLabel(st, item)}</span>
         <span>${escapeHtml(item.category)}</span>
-        <span>${escapeHtml(item.location)}</span>
+        <span class="pill zone">${escapeHtml(zoneLabel(zoneOf(item)))}</span>
+        <span>${escapeHtml(item.location || "")}</span>
         ${item.expiry ? `<span>Cad. ${formatDate(item.expiry)}</span>` : ""}
       </div>
     </div>
@@ -430,7 +580,9 @@ function escapeHtml(value) {
 
 function formatQty(n) {
   const num = Number(n);
-  return Number.isInteger(num) ? String(num) : String(num);
+  if (!Number.isFinite(num)) return "0";
+  const rounded = Math.round(num * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
 }
 
 function formatDate(iso) {
@@ -449,12 +601,11 @@ function renderFilters() {
 }
 
 function renderSummary() {
-  $("statTotal").textContent = state.items.filter((i) => inFridge(i) && statusOf(i) !== "expired").length;
+  $("statTotal").textContent = state.items.filter((i) => inFridge(i) && zoneOf(i) === "nevera" && statusOf(i) !== "expired").length;
+  if ($("statPantry")) {
+    $("statPantry").textContent = state.items.filter((i) => inFridge(i) && zoneOf(i) === "alacena" && statusOf(i) !== "expired").length;
+  }
   $("statLow").textContent = state.items.filter(needsBuy).length;
-  $("statExpiry").textContent = state.items.filter((i) => {
-    const s = statusOf(i);
-    return s === "soon" || s === "expired";
-  }).length;
   const shopCount = state.items.filter(needsBuy).length;
   const badge = $("shopBadge");
   badge.hidden = shopCount === 0;
@@ -465,13 +616,12 @@ function renderSummary() {
 function renderHello() {
   const el = $("helloLine");
   if (!el) return;
-  const n = Number($("statTotal").textContent);
+  const fridge = Number($("statTotal").textContent);
+  const pantry = Number($("statPantry")?.textContent || 0);
   const low = Number($("statLow").textContent);
-  const exp = Number($("statExpiry").textContent);
-  if (!n) el.textContent = "Hoy partimos de cero. ¡A llenar la nevera!";
-  else if (exp) el.textContent = "Hay de qué… y una cosita por revisar.";
-  else if (low) el.textContent = "Hay de qué, y unas cositas para el súper.";
-  else el.textContent = "Hoy la nevera está de buenas.";
+  if (!fridge && !pantry) el.textContent = "Hoy partimos de cero. Nevera y alacena, a llenar.";
+  else if (low) el.textContent = "Hay de qué en casa, y unas cositas para el súper.";
+  else el.textContent = "Hoy la casa está surtida.";
 }
 
 function renderIdea() {
@@ -492,10 +642,10 @@ function renderInventory() {
   $("inventoryList").innerHTML = items.length
     ? items.map((item) => itemCard(item, "inventory")).join("")
     : emptyState(
-        state.items.length ? "Nada coincide" : "La nevera está vacía",
+        state.items.length ? "Nada coincide" : "Casa vacía",
         state.items.length
-          ? "Prueba otro filtro o búsqueda."
-          : "Pulsa Registrar. Leche y crema: solo si hay o no. Huevos: se cuentan."
+          ? "Prueba Nevera, Alacena u otra búsqueda."
+          : "Pulsa Registrar. Lo fresco a nevera, arroz y aceite a alacena."
       );
 }
 
@@ -520,15 +670,74 @@ function renderShop() {
             <div class="shop-side">
               <div class="qty shop-qty">
                 <button type="button" data-act="buy-minus" data-id="${item.id}" aria-label="Menos a comprar">−</button>
-                <input class="qty-input" type="number" min="1" step="1" inputmode="numeric" data-qty="buy" data-id="${item.id}" value="${escapeHtml(formatQty(plannedBuy(item)))}" aria-label="Cantidad a comprar" />
+                <input class="qty-input" type="number" min="0" step="${qtyStep(item.buyUnit || item.unit)}" inputmode="decimal" data-qty="buy" data-id="${item.id}" value="${isBuyFlex(item) ? "" : escapeHtml(formatQty(plannedBuy(item)))}" placeholder="?" aria-label="Cantidad a comprar" />
                 <button type="button" data-act="buy-plus" data-id="${item.id}" aria-label="Más a comprar">+</button>
               </div>
+              <select class="buy-unit" data-buy-unit data-id="${item.id}" aria-label="Unidad">
+                ${UNITS.map((u) => `<option value="${u}" ${u === (item.buyUnit || item.unit || "pzas") ? "selected" : ""}>${u}</option>`).join("")}
+              </select>
               ${needsToss(item) ? `<button class="tiny danger" data-act="toss" data-id="${item.id}">Ya la tiré</button>` : `<button class="tiny" data-act="unlist" data-id="${item.id}">Quitar</button>`}
             </div>
           </article>`
         )
         .join("")
-    : emptyState("Lista en blanco", "Escribe arriba o toca una idea. Como el papel, pero se tacha solita.");
+    : emptyState("Lista en blanco", "Escribe arriba o toca una idea. Si no sabes cuánto, déjalo en blanco y lo decides al comprar.");
+}
+
+function renderGlance() {
+  const title = $("glanceTitle");
+  const hint = $("glanceHint");
+  const chips = $("glanceChips");
+  const body = $("glanceBody");
+  if (!title || !body) return;
+  const labels = { casa: "Casa", nevera: "Nevera", alacena: "Alacena" };
+  title.textContent = state.glance === "casa" ? "Esto hay ahora" : `Hay en ${labels[state.glance].toLowerCase()}`;
+  hint.textContent =
+    state.glance === "alacena"
+      ? "Sin abrir la despensa: lo seco que sí hay."
+      : state.glance === "nevera"
+        ? "Sin abrir el refri: lo que sí está adentro."
+        : "Sin abrir: nevera y alacena, de un vistazo.";
+  chips.innerHTML = ["casa", "nevera", "alacena"]
+    .map(
+      (id) =>
+        `<button type="button" class="chip ${state.glance === id ? "is-on" : ""}" data-glance="${id}">${labels[id]}</button>`
+    )
+    .join("");
+  const stock = state.items
+    .filter((i) => inFridge(i) && statusOf(i) !== "expired")
+    .filter((i) => (state.glance === "casa" ? true : zoneOf(i) === state.glance))
+    .sort((a, b) => zoneOf(a).localeCompare(zoneOf(b), "es") || a.name.localeCompare(b.name, "es"));
+  if (!stock.length) {
+    body.innerHTML = emptyState("Nada anotado aquí", "Cuando haya producto, al escanear el QR lo ves sin abrir.");
+    return;
+  }
+  const groups =
+    state.glance === "casa"
+      ? [
+          { id: "nevera", title: "Nevera" },
+          { id: "alacena", title: "Alacena" },
+        ]
+      : [{ id: state.glance, title: labels[state.glance] }];
+  body.innerHTML = groups
+    .map((group) => {
+      const rows = stock.filter((i) => zoneOf(i) === group.id);
+      if (!rows.length) {
+        return `<section class="glance-block"><h3>${group.title}</h3><p class="muted">Nada anotado.</p></section>`;
+      }
+      return `<section class="glance-block"><h3>${group.title}</h3><ul class="glance-list">${rows
+        .map((item) => {
+          const amount =
+            trackingOf(item) === "hay" ? "Hay" : `${formatQty(item.qty)} ${item.unit === "hay" ? "" : item.unit || "pzas"}`.trim();
+          return `<li><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(amount)}</span><em>${escapeHtml(item.location || "")}</em></li>`;
+        })
+        .join("")}</ul></section>`;
+    })
+    .join("");
+  const low = state.items.filter(needsBuy).length;
+  if (low) {
+    body.innerHTML += `<p class="glance-low">${low} cosa${low === 1 ? "" : "s"} para el súper. Ábrelo en Compras si vas de camino.</p>`;
+  }
 }
 
 function render() {
@@ -538,6 +747,7 @@ function render() {
   renderInventory();
   renderShop();
   if (state.view === "hogar") renderHogar();
+  if (state.view === "hay") renderGlance();
   updateSyncPill();
   document.body.classList.toggle("readonly", state.houseReady && !canEdit());
 }
@@ -727,8 +937,11 @@ function resetForm() {
   setTracking("hay");
   setPresent(true);
   $("formTitle").textContent = "Registrar producto";
-  $("saveBtn").textContent = "Guardar en nevera";
+  $("saveBtn").textContent = "Guardar";
   $("cancelEditBtn").hidden = true;
+  $("itemZone").value = "nevera";
+  fillLocationSelect("nevera");
+  syncUnitStep();
 }
 
 function fillForm(item) {
@@ -736,7 +949,8 @@ function fillForm(item) {
   $("itemId").value = item.id;
   $("itemName").value = item.name;
   $("itemCategory").value = item.category;
-  $("itemLocation").value = item.location;
+  $("itemZone").value = zoneOf(item);
+  fillLocationSelect(zoneOf(item), item.location);
   $("itemUnit").value = item.unit && UNITS.includes(item.unit) ? item.unit : "pzas";
   $("itemMin").value = item.minQty ?? 1;
   $("itemCountQty").value = trackingOf(item) === "cuenta" ? item.qty : 1;
@@ -744,6 +958,7 @@ function fillForm(item) {
   $("itemNotes").value = item.notes || "";
   setTracking(trackingOf(item));
   setPresent(inFridge(item));
+  syncUnitStep();
   $("formTitle").textContent = "Editar producto";
   $("saveBtn").textContent = "Actualizar";
   $("cancelEditBtn").hidden = false;
@@ -764,8 +979,8 @@ async function onListClick(event) {
     item.qty = inFridge(item) ? 0 : 1;
     toast(inFridge(item) ? `${item.name}: hay` : `${item.name}: se acabó, a compras`);
   }
-  if (btn.dataset.act === "plus") item.qty = Number(item.qty) + 1;
-  if (btn.dataset.act === "minus") item.qty = Math.max(0, Number(item.qty) - 1);
+  if (btn.dataset.act === "plus") item.qty = roundQty(Number(item.qty) + qtyStep(item.unit), item.unit);
+  if (btn.dataset.act === "minus") item.qty = roundQty(Number(item.qty) - qtyStep(item.unit), item.unit);
   if (btn.dataset.act === "toss") {
     item.qty = 0;
     toast(`${item.name} tirada. Quedó en la lista de compras`);
@@ -788,28 +1003,39 @@ async function onListClick(event) {
     return;
   }
   if (btn.dataset.act === "buy-plus") {
-    item.buyQty = plannedBuy(item) + 1;
+    const unit = item.buyUnit || item.unit || "pzas";
+    const base = Number(item.buyQty) > 0 ? Number(item.buyQty) : 0;
+    item.buyQty = roundQty(base + qtyStep(unit), unit) || qtyStep(unit);
+    item.buyFlex = false;
     item.updatedAt = new Date().toISOString();
   }
   if (btn.dataset.act === "buy-minus") {
-    item.buyQty = Math.max(1, plannedBuy(item) - 1);
+    const unit = item.buyUnit || item.unit || "pzas";
+    item.buyQty = roundQty(Math.max(0, Number(item.buyQty || 0) - qtyStep(unit)), unit);
+    item.buyFlex = !(item.buyQty > 0);
     item.updatedAt = new Date().toISOString();
   }
   if (btn.dataset.act === "bought") {
-    markBought(item);
+    if (!markBought(item)) return;
   }
   await save();
 }
 
 function qtyMin(input) {
-  return input.dataset.qty === "have" ? 0 : 1;
+  return 0;
+}
+
+function unitOfInput(input) {
+  const item = findItem(input.dataset.id);
+  if (!item) return "pzas";
+  return input.dataset.qty === "buy" ? item.buyUnit || item.unit || "pzas" : item.unit || "pzas";
 }
 
 function readQtyInput(input) {
   const raw = Number(String(input.value || "").replace(",", "."));
   const min = qtyMin(input);
   if (!Number.isFinite(raw) || raw < min) return min;
-  return Math.round(raw);
+  return roundQty(raw, unitOfInput(input));
 }
 
 function applyQtyInput(input, { commit = false } = {}) {
@@ -817,16 +1043,25 @@ function applyQtyInput(input, { commit = false } = {}) {
   if (!item) return false;
   if (state.houseReady && !canEdit()) {
     toast("En este hogar solo puedes consultar");
-    input.value = input.dataset.qty === "buy" ? plannedBuy(item) : item.qty;
+    input.value = input.dataset.qty === "buy" ? (isBuyFlex(item) ? "" : plannedBuy(item)) : item.qty;
     return false;
   }
   const empty = String(input.value).trim() === "";
+  if (input.dataset.qty === "buy" && empty) {
+    if (!commit) return false;
+    item.buyQty = 0;
+    item.buyFlex = true;
+    const why = input.closest(".shop-row")?.querySelector("p");
+    if (why) why.textContent = shopWhy(item);
+    return true;
+  }
   if (empty && !commit) return false;
   const n = readQtyInput(input);
   if (commit) input.value = String(n);
   item.updatedAt = new Date().toISOString();
   if (input.dataset.qty === "buy") {
-    item.buyQty = Math.max(1, n);
+    item.buyQty = n;
+    item.buyFlex = !(n > 0);
     const why = input.closest(".shop-row")?.querySelector("p");
     if (why) why.textContent = shopWhy(item);
   } else {
@@ -852,29 +1087,56 @@ async function onQtyTyped(event) {
   await save();
 }
 
+function parseQtyToken(token) {
+  const t = String(token || "").replace(",", ".");
+  if (t === "1/2" || t === "½") return 0.5;
+  if (t === "1/4" || t === "¼") return 0.25;
+  if (t === "3/4" || t === "¾") return 0.75;
+  const n = Number(t);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 function parseShopInput(raw) {
   let text = String(raw || "").trim();
   let qty = null;
-  const lead = text.match(/^(\d+)\s*(?:x\s*)?(.+)$/i);
-  const trailX = text.match(/^(.+?)\s*[x×]\s*(\d+)$/i);
-  const trail = text.match(/^(.+?)\s+(\d+)$/);
-  if (lead && lead[2] && /[a-záéíóúñ]/i.test(lead[2])) {
-    qty = Number(lead[1]);
-    text = lead[2].trim();
-  } else if (trailX) {
-    text = trailX[1].trim();
-    qty = Number(trailX[2]);
-  } else if (trail && trail[2]) {
-    text = trail[1].trim();
-    qty = Number(trail[2]);
+  let unit = null;
+  const unitAlt = Object.keys(UNIT_ALIASES).sort((a, b) => b.length - a.length).join("|");
+  const qtyBit = "(\\d+(?:[.,]\\d+)?|1\\/2|1\\/4|3\\/4|½|¼|¾)";
+  let m = text.match(new RegExp(`^${qtyBit}\\s*(${unitAlt})\\s+(?:de\\s+)?(.+)$`, "i"));
+  if (m) {
+    qty = parseQtyToken(m[1]);
+    unit = canonicalUnit(m[2]);
+    text = m[3].trim();
+  } else {
+    m = text.match(new RegExp(`^(.+?)\\s+${qtyBit}\\s*(${unitAlt})$`, "i"));
+    if (m) {
+      text = m[1].trim();
+      qty = parseQtyToken(m[2]);
+      unit = canonicalUnit(m[3]);
+    } else {
+      const lead = text.match(new RegExp(`^${qtyBit}\\s*(?:x\\s*)?(.+)$`, "i"));
+      const trailX = text.match(new RegExp(`^(.+?)\\s*[x×]\\s*${qtyBit}$`, "i"));
+      const trail = text.match(new RegExp(`^(.+?)\\s+${qtyBit}$`));
+      if (lead && lead[2] && /[a-záéíóúñ]/i.test(lead[2])) {
+        qty = parseQtyToken(lead[1]);
+        text = lead[2].trim();
+      } else if (trailX) {
+        text = trailX[1].trim();
+        qty = parseQtyToken(trailX[2]);
+      } else if (trail && trail[2] && /[a-záéíóúñ]/i.test(trail[1])) {
+        text = trail[1].trim();
+        qty = parseQtyToken(trail[2]);
+      }
+    }
   }
   text = text.replace(/^(unas?|unos|unosos)\s+/i, "");
-  return { name: text, qty: qty && qty > 0 ? qty : null };
+  return { name: text, qty: qty && qty > 0 ? qty : null, unit };
 }
 
 function plannedBuy(item) {
   const n = Number(item.buyQty);
   if (n > 0) return n;
+  if (item.buyFlex) return 0;
   if (trackingOf(item) === "cuenta") {
     const need = Number(item.minQty || 1);
     const have = Number(item.qty || 0);
@@ -884,28 +1146,40 @@ function plannedBuy(item) {
 }
 
 function markBought(item) {
-  const n = Math.max(1, plannedBuy(item));
-  const unit = item.buyUnit || (UNITS.includes(item.unit) ? item.unit : "pzas");
-  item.wanted = false;
-  item.buyQty = n;
-  item.location = item.location || "Estante medio";
+  const unit = item.buyUnit || (UNITS.includes(item.unit) ? item.unit : guessUnit(item.name));
+  item.zone = item.zone || guessZone(item.name, item.category);
+  const spots = spotsFor(item.zone);
+  if (!spots.includes(item.location)) item.location = spots[1] || spots[0];
   item.category = item.category || guessCategory(item.name);
   item.updatedAt = new Date().toISOString();
   if (trackingOf(item) === "hay") {
+    item.wanted = false;
+    item.buyFlex = false;
     item.qty = 1;
     item.unit = "hay";
     item.expiry = item.expiry || "";
-    toast(`${item.name}: ya hay. Si cambió la fecha, anótala en Editar`);
-    return;
+    toast(`${item.name}: ya hay en ${zoneLabel(item.zone).toLowerCase()}`);
+    return true;
   }
+  if (!(Number(item.buyQty) > 0)) {
+    toast(`¿Cuánto ${item.name} trajiste? Escríbelo y tacha de nuevo`);
+    const input = document.querySelector(`input[data-qty="buy"][data-id="${item.id}"]`);
+    input?.classList.add("is-asking");
+    input?.focus();
+    return false;
+  }
+  const n = Number(item.buyQty);
+  item.wanted = false;
+  item.buyFlex = false;
   item.tracking = "cuenta";
   item.unit = unit;
   item.qty = n;
   item.minQty = Number(item.minQty || 1);
-  toast(`${item.name}: ${formatQty(n)} ${unit} en la nevera`);
+  toast(`${item.name}: ${formatQty(n)} ${unit} en ${zoneLabel(item.zone).toLowerCase()}`);
+  return true;
 }
 
-async function putOnShopList(name, { quiet = false, qty, unit } = {}) {
+async function putOnShopList(name, { quiet = false, qty, unit, zone, flex = false } = {}) {
   if (state.houseReady && !canEdit()) {
     if (!quiet) toast("En este hogar solo puedes consultar");
     return false;
@@ -913,23 +1187,28 @@ async function putOnShopList(name, { quiet = false, qty, unit } = {}) {
   const parsed = parseShopInput(name);
   const label = parsed.name;
   if (!label) return false;
-  const buyQty = Math.max(1, Number(qty || parsed.qty || 1));
-  const buyUnit = unit || "pzas";
+  const buyFlex = flex || !(qty || parsed.qty);
+  const buyQty = buyFlex ? 0 : Number(qty || parsed.qty);
+  const buyUnit = canonicalUnit(unit || parsed.unit) || guessUnit(label);
+  const dest = zone || guessZone(label);
   const existing = state.items.find((i) => i.name.toLowerCase() === label.toLowerCase());
   if (existing) {
     existing.wanted = true;
     existing.buyQty = buyQty;
     existing.buyUnit = buyUnit;
+    existing.buyFlex = buyFlex;
+    existing.zone = existing.zone || dest;
     existing.updatedAt = new Date().toISOString();
     return true;
   }
   const category = guessCategory(label);
-  const tracking = guessTracking(label, category);
+  const tracking = guessTracking(label, category, buyUnit);
   state.items.unshift({
     id: uid(),
     name: label,
     category,
-    location: "Estante medio",
+    zone: dest,
+    location: spotsFor(dest)[1] || spotsFor(dest)[0],
     tracking,
     qty: 0,
     unit: tracking === "hay" ? "hay" : buyUnit,
@@ -939,20 +1218,20 @@ async function putOnShopList(name, { quiet = false, qty, unit } = {}) {
     wanted: true,
     buyQty,
     buyUnit,
+    buyFlex,
     source: "shop",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   });
-  if (!quiet) toast(`${label}: traer ${formatQty(buyQty)} ${buyUnit}`);
+  if (!quiet) {
+    toast(buyFlex ? `${label}: a la lista, cantidad al comprar` : `${label}: traer ${formatQty(buyQty)} ${buyUnit}`);
+  }
   return true;
 }
 
-function askHowMany(name) {
-  const qtyEl = $("shopAddQty");
-  toast(`¿Cuántas ${name}? Pon el número y agrega`);
-  qtyEl?.classList.add("is-asking");
-  qtyEl?.focus();
-  qtyEl?.select?.();
+function guessShopFields(name) {
+  if ($("shopAddUnit")) $("shopAddUnit").value = guessUnit(name);
+  if ($("shopAddZone")) $("shopAddZone").value = guessZone(name);
 }
 
 async function addToShop(event) {
@@ -961,18 +1240,15 @@ async function addToShop(event) {
   if (!raw) return;
   const parsed = parseShopInput(raw);
   if (!parsed.name) return;
-  const qtyField = Number($("shopAddQty")?.value || 0);
+  const qtyField = Number(String($("shopAddQty")?.value || "").replace(",", "."));
   const qty = parsed.qty || (qtyField > 0 ? qtyField : null);
-  if (!qty) {
-    askHowMany(parsed.name);
-    return;
-  }
-  const unit = $("shopAddUnit")?.value || "pzas";
+  const unit = parsed.unit || $("shopAddUnit")?.value || guessUnit(parsed.name);
+  const zone = $("shopAddZone")?.value || guessZone(parsed.name);
   const existing = state.items.find((i) => i.name.toLowerCase() === parsed.name.toLowerCase());
-  if (existing && needsBuy(existing) && Number(existing.buyQty || 0) === qty) {
+  if (existing && needsBuy(existing) && Number(existing.buyQty || 0) === Number(qty || 0) && Boolean(existing.buyFlex) === !qty) {
     toast(`${existing.name} ya está en la lista`);
   } else {
-    await putOnShopList(parsed.name, { qty, unit });
+    await putOnShopList(parsed.name, { qty, unit, zone, flex: !qty });
     await save();
   }
   $("shopAddName").value = "";
@@ -994,6 +1270,7 @@ async function onSubmit(event) {
     id: $("itemId").value || uid(),
     name: $("itemName").value.trim(),
     category: $("itemCategory").value,
+    zone: $("itemZone")?.value || guessZone($("itemName").value, $("itemCategory").value),
     location: $("itemLocation").value,
     tracking,
     qty: tracking === "hay" ? Number($("itemQty").value) : Number($("itemCountQty").value || 0),
@@ -1021,17 +1298,30 @@ function publicUrl() {
   return url.toString();
 }
 
+function glanceUrl(kind = "casa") {
+  const url = new URL(publicUrl());
+  url.hash = kind === "nevera" ? "hay-nevera" : kind === "alacena" ? "hay-alacena" : "hay";
+  return url.toString();
+}
+
+function qrSrc(url) {
+  return "https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=8&ecc=M&data=" + encodeURIComponent(url);
+}
+
 function drawQr() {
-  const url = publicUrl();
-  $("qrUrl").textContent = url;
-  $("qrImage").src =
-    "https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=8&ecc=M&data=" + encodeURIComponent(url);
+  const casa = glanceUrl("casa");
+  if ($("qrUrl")) $("qrUrl").textContent = casa;
+  if ($("qrCasa")) $("qrCasa").src = qrSrc(casa);
+  if ($("qrNevera")) $("qrNevera").src = qrSrc(glanceUrl("nevera"));
+  if ($("qrAlacena")) $("qrAlacena").src = qrSrc(glanceUrl("alacena"));
+  if ($("qrImage")) $("qrImage").src = qrSrc(casa);
 }
 
 function bind() {
   fillSelect($("itemCategory"), CATEGORIES);
-  fillSelect($("itemLocation"), LOCATIONS);
   fillSelect($("itemUnit"), UNITS);
+  fillSelect($("shopAddUnit"), UNITS, "pzas");
+  fillLocationSelect("nevera");
 
   document.querySelectorAll(".dock-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1049,12 +1339,24 @@ function bind() {
   $("presentNo").addEventListener("click", () => setPresent(false));
   $("itemName").addEventListener("input", () => {
     if (state.editingId) return;
-    setTracking(guessTracking($("itemName").value, $("itemCategory").value), true);
+    const name = $("itemName").value;
+    setTracking(guessTracking(name, $("itemCategory").value), true);
+    const zone = guessZone(name, $("itemCategory").value);
+    $("itemZone").value = zone;
+    fillLocationSelect(zone);
+    if ($("itemUnit")) $("itemUnit").value = guessUnit(name);
+    syncUnitStep();
   });
   $("itemCategory").addEventListener("change", () => {
     if (state.editingId) return;
-    setTracking(guessTracking($("itemName").value, $("itemCategory").value), true);
+    const name = $("itemName").value;
+    setTracking(guessTracking(name, $("itemCategory").value), true);
+    const zone = guessZone(name, $("itemCategory").value);
+    $("itemZone").value = zone;
+    fillLocationSelect(zone);
   });
+  $("itemZone")?.addEventListener("change", () => fillLocationSelect($("itemZone").value));
+  $("itemUnit")?.addEventListener("change", syncUnitStep);
 
   $("filterChips").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-filter]");
@@ -1079,7 +1381,29 @@ function bind() {
     const chip = e.target.closest("[data-suggest]");
     if (!chip) return;
     $("shopAddName").value = chip.dataset.suggest;
-    askHowMany(chip.dataset.suggest);
+    guessShopFields(chip.dataset.suggest);
+    $("shopAddQty")?.focus();
+  });
+  $("shopAddName")?.addEventListener("input", () => guessShopFields($("shopAddName").value));
+  $("shopList").addEventListener("change", async (e) => {
+    const sel = e.target.closest("[data-buy-unit]");
+    if (!sel) return;
+    const item = findItem(sel.dataset.id);
+    if (!item) return;
+    if (state.houseReady && !canEdit()) return;
+    item.buyUnit = sel.value;
+    item.updatedAt = new Date().toISOString();
+    await save();
+  });
+  $("glanceChips")?.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-glance]");
+    if (!chip) return;
+    state.glance = chip.dataset.glance;
+    setView("hay");
+  });
+  $("openGlanceBtn")?.addEventListener("click", () => {
+    state.glance = "casa";
+    setView("hay");
   });
   $("shopAddQty")?.addEventListener("input", () => {
     $("shopAddQty").classList.remove("is-asking");
@@ -1105,8 +1429,8 @@ function bind() {
     window.print();
   });
   $("copyLinkBtn").addEventListener("click", async () => {
-    await navigator.clipboard.writeText(publicUrl());
-    toast("Enlace copiado");
+    await navigator.clipboard.writeText(glanceUrl("casa"));
+    toast("Enlace copiado: al escanear se ve qué hay");
   });
   $("syncPill").addEventListener("click", () => setView("hogar"));
   $("emailForm").addEventListener("submit", async (event) => {
@@ -1338,14 +1662,9 @@ async function init() {
   bind();
   render();
   if (hasCloud()) showGate("authGate", true);
-  const hash = location.hash.replace("#", "");
-  if (!hasCloud()) {
-    setView(["inventario", "compras", "registrar", "qr", "hogar"].includes(hash) ? hash : "inventario");
-  }
+  if (!hasCloud()) applyHash();
   bootCloud().then(() => {
-    if (!document.body.classList.contains("gated")) {
-      setView(["inventario", "compras", "registrar", "qr", "hogar"].includes(hash) ? hash : "inventario");
-    }
+    if (!document.body.classList.contains("gated")) applyHash();
   });
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(() => {});

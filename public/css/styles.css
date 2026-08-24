@@ -344,6 +344,27 @@ h1 {
 .shop-side {
   display: grid;
   gap: 6px;
+  justify-items: end;
+}
+
+.buy-unit {
+  width: 108px;
+  border: 1px solid var(--line);
+  background: #fbf8f1;
+  border-radius: 12px;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--ink);
+}
+
+.qty-input.is-asking {
+  outline: 2px solid var(--tomato);
+  background: #fff4ee;
+}
+
+.pill.zone {
+  background: #efe4d4;
+  color: var(--steel);
 }
 
 .panel-intro {
@@ -359,10 +380,14 @@ h1 {
 
 .shop-add {
   display: grid;
-  grid-template-columns: 1fr 72px 108px auto;
+  grid-template-columns: 1fr 88px 96px 108px auto;
   gap: 8px;
   margin-bottom: 14px;
   align-items: stretch;
+}
+
+.shop-add .shop-name {
+  grid-column: 1 / -1;
 }
 
 .shop-add input,
@@ -701,6 +726,108 @@ h1 {
 .qr-card {
   text-align: center;
   padding: 8px 4px 16px;
+}
+
+.qr-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.qr-sticker {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 12px 8px;
+}
+
+.qr-sticker h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.qr-sticker p {
+  margin: 4px 0 8px;
+  font-size: 12px;
+}
+
+.qr-sticker img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 220px;
+  margin: 0 auto;
+  background: #fff;
+}
+
+.glance-head h2 {
+  margin: 0;
+}
+
+.glance-head p {
+  margin: 6px 0 12px;
+  color: var(--muted);
+}
+
+.glance-block {
+  margin-bottom: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 14px;
+}
+
+.glance-block h3 {
+  margin: 0 0 10px;
+  font-size: 1.1rem;
+}
+
+.glance-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.glance-list li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
+  gap: 0 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.glance-list li:last-child {
+  border-bottom: 0;
+}
+
+.glance-list strong {
+  font-size: 1.05rem;
+}
+
+.glance-list span {
+  font-weight: 700;
+  color: var(--sage);
+}
+
+.glance-list em {
+  grid-column: 1 / -1;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.glance-low {
+  margin: 8px 2px 0;
+  color: var(--steel);
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--muted);
 }
 
 .qr-card img {
@@ -1140,7 +1267,8 @@ body.readonly .shop-add {
   #view-inventario,
   #view-compras,
   #view-registrar,
-  #view-hogar {
+  #view-hogar,
+  #view-hay {
     display: none !important;
   }
 
@@ -1156,11 +1284,15 @@ body.readonly .shop-add {
 
 @media (max-width: 520px) {
   .shop-add {
-    grid-template-columns: 1fr 72px;
+    grid-template-columns: 1fr 1fr;
   }
 
   .shop-add .btn {
     grid-column: 1 / -1;
+  }
+
+  .qr-grid {
+    grid-template-columns: 1fr;
   }
 }
 
