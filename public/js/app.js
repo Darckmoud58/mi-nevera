@@ -25,6 +25,7 @@ import {
 } from "./cloud.js";
 
 const STORAGE_KEY = "mi-nevera-v1";
+const DOOR_KEY = "mi-nevera-door";
 const API_URL = "/api/inventario";
 
 const CATEGORIES = [
@@ -530,13 +531,31 @@ function currentTracking() {
 function setView(view) {
   state.view = view;
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("is-active", v.dataset.view === view));
-  document.querySelectorAll(".dock-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.go === view));
+  document.querySelectorAll(".dock-btn").forEach((b) => {
+    const go = b.dataset.go;
+    const on = go === view || (view === "hay" && go === "inventario");
+    b.classList.toggle("is-active", on);
+  });
   if (view === "qr") drawQr();
   if (view === "hogar") renderHogar();
   if (view === "hay") renderGlance();
   if (view === "registrar" && !state.editingId) resetForm();
-  const hash = view === "hay" ? glanceHash() : view;
-  history.replaceState(null, "", view === "inventario" ? "./" : `./#${hash}`);
+  syncDeepLinkUrl(view);
+}
+
+function syncDeepLinkUrl(view) {
+  const url = new URL(location.href);
+  url.hash = "";
+  ["donde", "zona"].forEach((k) => url.searchParams.delete(k));
+  if (view === "hay") {
+    url.searchParams.set("donde", state.glance === "casa" ? "casa" : state.glance);
+    url.hash = glanceHash();
+  } else if (view === "inventario") {
+    /* inicio limpio */
+  } else if (view && view !== "inventario") {
+    url.hash = view;
+  }
+  history.replaceState(null, "", url.pathname + url.search + url.hash);
 }
 
 function glanceHash() {
@@ -545,14 +564,68 @@ function glanceHash() {
   return "hay";
 }
 
-function applyHash() {
-  const hash = location.hash.replace("#", "");
-  if (hash === "hay" || hash === "hay-nevera" || hash === "hay-alacena") {
-    state.glance = hash === "hay-nevera" ? "nevera" : hash === "hay-alacena" ? "alacena" : "casa";
+function readDoorFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const q = String(params.get("donde") || params.get("zona") || "").toLowerCase();
+  if (q === "nevera" || q === "alacena" || q === "casa") return q;
+  const hash = location.hash.replace("#", "").toLowerCase();
+  if (hash === "hay-nevera" || hash === "nevera") return "nevera";
+  if (hash === "hay-alacena" || hash === "alacena") return "alacena";
+  if (hash === "hay" || hash === "casa") return "casa";
+  return "";
+}
+
+function rememberDoor(door) {
+  if (!door) return;
+  try {
+    sessionStorage.setItem(DOOR_KEY, door);
+  } catch {
+    /* ignore */
+  }
+}
+
+function takeRememberedDoor() {
+  try {
+    return sessionStorage.getItem(DOOR_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function clearRememberedDoor() {
+  try {
+    sessionStorage.removeItem(DOOR_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+function applyDeepLink() {
+  const door = readDoorFromUrl() || takeRememberedDoor();
+  if (door) rememberDoor(door);
+  if (door === "casa") {
+    clearRememberedDoor();
+    setView("inventario");
+    return;
+  }
+  if (door === "nevera" || door === "alacena") {
+    state.glance = door;
+    clearRememberedDoor();
     setView("hay");
     return;
   }
+  const hash = location.hash.replace("#", "");
+  if (hash === "hay" || hash === "hay-nevera" || hash === "hay-alacena") {
+    state.glance = hash === "hay-nevera" ? "nevera" : hash === "hay-alacena" ? "alacena" : "casa";
+    if (state.glance === "casa") setView("inventario");
+    else setView("hay");
+    return;
+  }
   setView(["inventario", "compras", "registrar", "qr", "hogar"].includes(hash) ? hash : "inventario");
+}
+
+function applyHash() {
+  applyDeepLink();
 }
 
 function filteredItems() {
@@ -742,36 +815,48 @@ function renderGlance() {
   const hint = $("glanceHint");
   const chips = $("glanceChips");
   const body = $("glanceBody");
+  const actions = $("glanceActions");
   if (!title || !body) return;
   const labels = { casa: "Casa", nevera: "Nevera", alacena: "Alacena" };
-  title.textContent = state.glance === "casa" ? "Esto hay ahora" : `Hay en ${labels[state.glance].toLowerCase()}`;
+  const place = state.glance === "casa" ? "casa" : state.glance;
+  title.textContent = place === "casa" ? "Inventario de casa" : `Inventario · ${labels[place]}`;
   hint.textContent =
-    state.glance === "alacena"
-      ? "Sin abrir la despensa: lo seco que sí hay."
-      : state.glance === "nevera"
-        ? "Sin abrir el refri: lo que sí está adentro."
-        : "Sin abrir: nevera y alacena, de un vistazo.";
-  chips.innerHTML = ["casa", "nevera", "alacena"]
+    place === "alacena"
+      ? "Escaneaste la alacena. Marca lo que se acabó o anota lo que falta."
+      : place === "nevera"
+        ? "Escaneaste la nevera. Marca lo que se acabó o anota lo que falta."
+        : "Vista de puerta: nevera y alacena.";
+  chips.innerHTML = ["nevera", "alacena"]
     .map(
       (id) =>
         `<button type="button" class="chip ${state.glance === id ? "is-on" : ""}" data-glance="${id}">${labels[id]}</button>`
     )
     .join("");
+  if (actions) {
+    const zone = place === "casa" ? "nevera" : place;
+    actions.innerHTML = `
+      <button type="button" class="btn primary" data-glance-reg="${zone}">Registrar aquí</button>
+      <button type="button" class="btn ghost" data-glance-shop="${zone}">Anotar falta</button>
+      <button type="button" class="btn ghost" data-go-inv>Ver inventario completo</button>`;
+  }
   const stock = state.items
     .filter((i) => inFridge(i) && statusOf(i) !== "expired")
-    .filter((i) => (state.glance === "casa" ? true : zoneOf(i) === state.glance))
-    .sort((a, b) => zoneOf(a).localeCompare(zoneOf(b), "es") || a.name.localeCompare(b.name, "es"));
+    .filter((i) => (place === "casa" ? true : zoneOf(i) === place))
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
   if (!stock.length) {
-    body.innerHTML = emptyState("Nada anotado aquí", "Cuando haya producto, al escanear el QR lo ves sin abrir.");
+    body.innerHTML = `${emptyState(
+      place === "casa" ? "Nada anotado" : `Nada en ${labels[place].toLowerCase()}`,
+      "Pulsa Registrar aquí o Anotar falta si ya se te acabó algo."
+    )}`;
     return;
   }
   const groups =
-    state.glance === "casa"
+    place === "casa"
       ? [
           { id: "nevera", title: "Nevera" },
           { id: "alacena", title: "Alacena" },
         ]
-      : [{ id: state.glance, title: labels[state.glance] }];
+      : [{ id: place, title: labels[place] }];
   body.innerHTML = groups
     .map((group) => {
       const rows = stock.filter((i) => zoneOf(i) === group.id);
@@ -782,14 +867,24 @@ function renderGlance() {
         .map((item) => {
           const amount =
             trackingOf(item) === "hay" ? "Hay" : `${formatQty(item.qty)} ${item.unit === "hay" ? "" : item.unit || "pzas"}`.trim();
-          return `<li><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(amount)}</span><em>${escapeHtml(item.location || "")}</em></li>`;
+          return `<li class="glance-item">
+            <div>
+              <strong>${escapeHtml(item.name)}</strong>
+              <span class="glance-amt">${escapeHtml(amount)}</span>
+              <em>${escapeHtml(item.location || "")}</em>
+            </div>
+            <div class="glance-item-acts">
+              <button type="button" class="tiny danger" data-act="gone" data-id="${item.id}">Ya se terminó</button>
+              <button type="button" class="tiny" data-act="need" data-id="${item.id}">Falta</button>
+            </div>
+          </li>`;
         })
         .join("")}</ul></section>`;
     })
     .join("");
-  const low = state.items.filter(needsBuy).length;
+  const low = state.items.filter((i) => (place === "casa" ? true : zoneOf(i) === place)).filter(needsBuy).length;
   if (low) {
-    body.innerHTML += `<p class="glance-low">${low} cosa${low === 1 ? "" : "s"} para el súper. Ábrelo en Compras si vas de camino.</p>`;
+    body.innerHTML += `<p class="glance-low">${low} en lista de compras · <button type="button" class="linkish" data-go-shop>Ir a Compras</button></p>`;
   }
 }
 
@@ -941,11 +1036,13 @@ async function bootCloud() {
       state.houseReady = false;
       await load();
       render();
+      applyDeepLink();
       renderHogar();
       return;
     }
 
     if (!session) {
+      rememberDoor(readDoorFromUrl() || takeRememberedDoor());
       showGate("houseGate", false);
       showGate("authGate", true);
       renderHogar();
@@ -967,6 +1064,7 @@ async function bootCloud() {
     state.houseReady = true;
     await load();
     render();
+    applyDeepLink();
     if (getRole() === "guest") toast("Entraste como visita: puedes ver, no editar");
   } catch (error) {
     showGate("houseGate", false);
@@ -1363,7 +1461,10 @@ function publicUrl() {
 
 function glanceUrl(kind = "casa") {
   const url = new URL(publicUrl());
-  url.hash = kind === "nevera" ? "hay-nevera" : kind === "alacena" ? "hay-alacena" : "hay";
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("donde", kind);
+  url.hash = kind === "nevera" ? "hay-nevera" : kind === "alacena" ? "hay-alacena" : "casa";
   return url.toString();
 }
 
@@ -1464,9 +1565,76 @@ function bind() {
     state.glance = chip.dataset.glance;
     setView("hay");
   });
+  const onGlanceAction = async (e) => {
+    const reg = e.target.closest("[data-glance-reg]");
+    if (reg) {
+      if (state.houseReady && !canEdit()) {
+        toast("En este hogar solo puedes consultar");
+        return;
+      }
+      const zone = reg.dataset.glanceReg || "nevera";
+      resetForm();
+      $("itemZone").value = zone;
+      fillLocationSelect(zone);
+      setView("registrar");
+      return;
+    }
+    const shop = e.target.closest("[data-glance-shop]");
+    if (shop) {
+      const zone = shop.dataset.glanceShop || "nevera";
+      if ($("shopAddZone")) $("shopAddZone").value = zone;
+      setView("compras");
+      $("shopAddName")?.focus();
+      return;
+    }
+    if (e.target.closest("[data-go-inv]")) {
+      setView("inventario");
+      return;
+    }
+    if (e.target.closest("[data-go-shop]")) {
+      setView("compras");
+      return;
+    }
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const item = findItem(btn.dataset.id);
+    if (!item) return;
+    if (state.houseReady && !canEdit()) {
+      toast("En este hogar solo puedes consultar");
+      return;
+    }
+    if (btn.dataset.act === "gone") {
+      item.qty = 0;
+      item.wanted = true;
+      item.buyFlex = true;
+      item.buyQty = 0;
+      item.updatedAt = new Date().toISOString();
+      toast(`${item.name}: se terminó · quedó en Compras`);
+      await save();
+      return;
+    }
+    if (btn.dataset.act === "need") {
+      await putOnShopList(item.name, {
+        quiet: true,
+        flex: true,
+        zone: zoneOf(item),
+        unit: item.buyUnit || item.unit,
+      });
+      toast(`${item.name}: anotado en Compras`);
+      await save();
+    }
+  };
+  $("glanceActions")?.addEventListener("click", onGlanceAction);
+  $("glanceBody")?.addEventListener("click", onGlanceAction);
   $("openGlanceBtn")?.addEventListener("click", () => {
-    state.glance = "casa";
+    state.glance = "nevera";
     setView("hay");
+  });
+  window.addEventListener("hashchange", () => {
+    if (!document.body.classList.contains("gated")) applyDeepLink();
+  });
+  window.addEventListener("popstate", () => {
+    if (!document.body.classList.contains("gated")) applyDeepLink();
   });
   $("shopAddQty")?.addEventListener("input", () => {
     $("shopAddQty").classList.remove("is-asking");
@@ -1722,12 +1890,13 @@ async function init() {
   } catch {
     state.ideaIndex = 0;
   }
+  rememberDoor(readDoorFromUrl());
   bind();
   render();
   if (hasCloud()) showGate("authGate", true);
-  if (!hasCloud()) applyHash();
+  if (!hasCloud()) applyDeepLink();
   bootCloud().then(() => {
-    if (!document.body.classList.contains("gated")) applyHash();
+    if (!document.body.classList.contains("gated")) applyDeepLink();
   });
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(() => {});

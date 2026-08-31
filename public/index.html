@@ -190,21 +190,22 @@
           <p id="glanceHint">Sin abrir la puerta: nevera y alacena, de un vistazo.</p>
           <div class="chips" id="glanceChips" role="tablist" aria-label="Dónde mirar"></div>
         </div>
+        <div class="glance-actions" id="glanceActions"></div>
         <div class="glance-body" id="glanceBody"></div>
       </section>
 
       <section class="view" id="view-qr" data-view="qr">
         <div class="qr-card">
-          <h2>QR para no abrir</h2>
+          <h2>QR y NFC de la puerta</h2>
           <p>
-            Pega cada código en su puerta. Al escanearlo ves qué <strong>HAY</strong> en nevera y alacena,
-            sin abrir. Útil al llegar del súper o antes de cocinar.
+            Cada código abre directo su vista: <strong>Casa</strong> (todo), <strong>Nevera</strong> o
+            <strong>Alacena</strong>. Ahí ves qué HAY, marcas “ya se terminó” o anotas lo que falta.
           </p>
           <div class="qr-grid">
             <article class="qr-sticker">
               <h3>Casa</h3>
-              <p>Nevera + alacena</p>
-              <img id="qrCasa" width="220" height="220" alt="QR de lo que hay en casa" />
+              <p>Inicio · todo</p>
+              <img id="qrCasa" width="220" height="220" alt="QR de la casa" />
             </article>
             <article class="qr-sticker">
               <h3>Nevera</h3>
@@ -218,6 +219,13 @@
             </article>
           </div>
           <p class="qr-url" id="qrUrl"></p>
+          <div class="nfc-hint">
+            <h3>NFC (opcional)</h3>
+            <p>
+              Con una etiqueta NFC barata y una app de “escribir NFC”, pega el mismo enlace del QR.
+              Al acercar el teléfono se abre Mi Nevera en nevera o alacena, igual que el código.
+            </p>
+          </div>
           <div class="form-actions">
             <button type="button" class="btn primary" id="openGlanceBtn">Ver qué hay ahora</button>
             <button type="button" class="btn ghost" id="printQrBtn">Imprimir QR</button>
@@ -315,6 +323,6 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script src="./js/app.js?v=25" type="module"></script>
+    <script src="./js/app.js?v=26" type="module"></script>
   </body>
 </html>

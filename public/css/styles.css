@@ -841,10 +841,64 @@ h1 {
   color: var(--muted);
 }
 
-.glance-low {
-  margin: 8px 2px 0;
-  color: var(--steel);
-  font-weight: 600;
+.glance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.glance-item {
+  display: grid !important;
+  grid-template-columns: 1fr;
+  gap: 8px !important;
+}
+
+.glance-item > div:first-child {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+}
+
+.glance-amt {
+  font-weight: 700;
+  color: var(--sage);
+}
+
+.glance-item-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nfc-hint {
+  text-align: left;
+  margin: 16px 0;
+  padding: 14px;
+  background: #fff8ee;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.nfc-hint h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.nfc-hint p {
+  margin: 0;
+  font-size: 13px;
+}
+
+button.linkish {
+  border: 0;
+  background: none;
+  color: var(--sage);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
 }
 
 .muted {
