@@ -109,6 +109,133 @@ const UNIT_ALIASES = {
   docenas: "docena",
 };
 
+/** Misma cosa aunque digan singular, plural o inglés. */
+const NAME_GROUPS = [
+  { key: "huevo", names: ["huevo", "huevos", "egg", "eggs"], label: "Huevos" },
+  { key: "jitomate", names: ["jitomate", "jitomates", "tomate", "tomates", "tomato", "tomatoes"], label: "Jitomate" },
+  { key: "cebolla", names: ["cebolla", "cebollas", "onion", "onions"], label: "Cebolla" },
+  { key: "limon", names: ["limon", "limones", "limón", "limones", "lemon", "lemons"], label: "Limón" },
+  { key: "naranja", names: ["naranja", "naranjas", "orange", "oranges"], label: "Naranja" },
+  { key: "platano", names: ["platano", "platanos", "plátano", "plátanos", "banana", "bananas"], label: "Plátano" },
+  { key: "manzana", names: ["manzana", "manzanas", "apple", "apples"], label: "Manzana" },
+  { key: "aguacate", names: ["aguacate", "aguacates", "avocado", "avocados"], label: "Aguacate" },
+  { key: "chile", names: ["chile", "chiles", "chili", "chilis", "chilies"], label: "Chile" },
+  { key: "papa", names: ["papa", "papas", "patata", "patatas", "potato", "potatoes"], label: "Papa" },
+  { key: "ajo", names: ["ajo", "ajos", "garlic"], label: "Ajo" },
+  { key: "tortilla", names: ["tortilla", "tortillas"], label: "Tortillas" },
+  { key: "leche", names: ["leche", "leches", "milk"], label: "Leche" },
+  { key: "crema", names: ["crema", "cremas", "cream"], label: "Crema" },
+  { key: "queso", names: ["queso", "quesos", "cheese"], label: "Queso" },
+  { key: "pan", names: ["pan", "panes", "bread"], label: "Pan" },
+  { key: "arroz", names: ["arroz", "arroces", "rice"], label: "Arroz" },
+  { key: "frijol", names: ["frijol", "frijoles", "frejol", "frejoles", "bean", "beans"], label: "Frijoles" },
+  { key: "aceite", names: ["aceite", "aceites", "oil", "oils"], label: "Aceite" },
+  { key: "azucar", names: ["azucar", "azúcares", "azúcar", "sugar"], label: "Azúcar" },
+  { key: "cafe", names: ["cafe", "cafes", "café", "cafés", "coffee"], label: "Café" },
+  { key: "agua", names: ["agua", "aguas", "water"], label: "Agua" },
+  { key: "pollo", names: ["pollo", "pollos", "chicken"], label: "Pollo" },
+  { key: "carne", names: ["carne", "carnes", "meat"], label: "Carne" },
+];
+
+function foldText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function singularStem(word) {
+  const w = foldText(word);
+  if (!w || w.length <= 3) return w;
+  if (w.endsWith("ces") && w.length > 4) return `${w.slice(0, -3)}z`;
+  if (/(nes|les|res|des|tes|zes)$/.test(w) && w.length > 5) return w.slice(0, -2);
+  if (/[aeiou]s$/.test(w) && w.length > 3) return w.slice(0, -1);
+  if (w.endsWith("es") && w.length > 4) return w.slice(0, -2);
+  if (w.endsWith("s") && w.length > 3) return w.slice(0, -1);
+  return w;
+}
+
+function nameKey(name) {
+  const folded = foldText(name).replace(/^(el|la|los|las|un|una|unos|unas|the|a|an)\s+/, "");
+  if (!folded) return "";
+  const tokens = folded.split(" ");
+  for (const group of NAME_GROUPS) {
+    const aliases = group.names.map(foldText);
+    const stems = aliases.map(singularStem);
+    if (aliases.includes(folded) || stems.includes(singularStem(folded))) return group.key;
+    if (tokens.some((t) => aliases.includes(t) || stems.includes(singularStem(t)))) return group.key;
+  }
+  return tokens.map(singularStem).join(" ");
+}
+
+function preferredName(name) {
+  const key = nameKey(name);
+  const group = NAME_GROUPS.find((g) => g.key === key);
+  if (group) return group.label;
+  const raw = String(name || "").trim();
+  if (!raw) return "";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+function sameProduct(a, b) {
+  const ka = nameKey(a);
+  const kb = nameKey(b);
+  return Boolean(ka) && ka === kb;
+}
+
+function findItemByName(name) {
+  const key = nameKey(name);
+  if (!key) return null;
+  return state.items.find((i) => nameKey(i.name) === key) || null;
+}
+
+function mergeDuplicateItems(items) {
+  const map = new Map();
+  for (const raw of items || []) {
+    const item = { ...raw };
+    const key = nameKey(item.name) || foldText(item.name) || item.id;
+    const prev = map.get(key);
+    if (!prev) {
+      item.name = preferredName(item.name) || item.name;
+      map.set(key, item);
+      continue;
+    }
+    const aQty = Number(prev.qty || 0);
+    const bQty = Number(item.qty || 0);
+    const merged = { ...prev };
+    merged.name = preferredName(item.name) || preferredName(prev.name) || prev.name;
+    const aTrack = trackingOf(prev);
+    const bTrack = trackingOf(item);
+    if (aTrack === "cuenta" || bTrack === "cuenta") {
+      merged.tracking = "cuenta";
+      merged.qty = aQty + bQty;
+      if (merged.unit === "hay" || !merged.unit) merged.unit = item.unit !== "hay" ? item.unit || "pzas" : "pzas";
+      merged.minQty = Math.max(Number(prev.minQty || 1), Number(item.minQty || 1));
+    } else {
+      merged.qty = aQty > 0 || bQty > 0 ? 1 : 0;
+      merged.unit = "hay";
+      merged.tracking = "hay";
+    }
+    merged.wanted = Boolean(prev.wanted || item.wanted);
+    merged.buyQty = Math.max(Number(prev.buyQty || 0), Number(item.buyQty || 0));
+    merged.buyFlex = Boolean(prev.buyFlex || item.buyFlex) && !(merged.buyQty > 0);
+    merged.buyUnit = prev.buyUnit || item.buyUnit || merged.buyUnit;
+    if (bQty >= aQty) {
+      merged.location = item.location || merged.location;
+      merged.zone = item.zone || merged.zone;
+      merged.expiry = item.expiry || merged.expiry;
+      merged.notes = item.notes || merged.notes;
+      merged.category = item.category || merged.category;
+    }
+    merged.updatedAt = [prev.updatedAt, item.updatedAt].filter(Boolean).sort().at(-1) || merged.updatedAt;
+    map.set(key, merged);
+  }
+  return [...map.values()];
+}
+
 const PRESENCE_WORDS = /leche|crema|yogurt|yogur|jocoque|mantequilla|queso|jugo|nectar|néctar|salsa|aderezo|mayonesa|catsup|ketchup|mostaza|mermelada|atole|horchata/;
 const COUNT_WORDS = /huevo|jitomate|tomate|limon|limón|naranja|tortilla|manzana|cebolla|chile|aguacate|pieza|papa|ajo/;
 const PANTRY_WORDS =
@@ -415,7 +542,9 @@ async function save() {
 function loadLocalItems() {
   try {
     const local = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    state.items = Array.isArray(local.items) ? local.items.map(normalizeItem) : [];
+    const raw = (Array.isArray(local.items) ? local.items : []).map(normalizeItem);
+    state.items = mergeDuplicateItems(raw);
+    if (state.items.length < raw.length) persistLocal();
   } catch {
     state.items = [];
   }
@@ -426,9 +555,17 @@ async function load() {
     try {
       const items = await loadInventory();
       if (Array.isArray(items) && items.length) {
-        state.items = items.map(normalizeItem);
+        const before = items.length;
+        state.items = mergeDuplicateItems(items.map(normalizeItem));
         state.cloud = true;
         persistLocal();
+        if (canEdit() && state.items.length < before) {
+          try {
+            await saveInventory(state.items);
+          } catch {
+            /* ignore sync of merge */
+          }
+        }
         return;
       }
       loadLocalItems();
@@ -447,7 +584,7 @@ async function load() {
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.items)) {
-        state.items = data.items.map(normalizeItem);
+        state.items = mergeDuplicateItems(data.items.map(normalizeItem));
         state.cloud = true;
         persistLocal();
         return;
@@ -770,8 +907,8 @@ function renderInventory() {
 
 function renderShop() {
   const items = state.items.filter(needsBuy).sort((a, b) => a.name.localeCompare(b.name, "es"));
-  const onList = new Set(items.map((i) => i.name.toLowerCase()));
-  const ideas = SUGGEST_NAMES.filter((n) => !onList.has(n.toLowerCase())).slice(0, 5);
+  const onList = new Set(items.map((i) => nameKey(i.name)));
+  const ideas = SUGGEST_NAMES.filter((n) => !onList.has(nameKey(n))).slice(0, 5);
   $("shopSuggest").innerHTML = ideas.length
     ? `<p>Súmale un toque</p><div class="suggest-row">${ideas
         .map((n) => `<button type="button" class="chip" data-suggest="${escapeHtml(n)}">${escapeHtml(n)}</button>`)
@@ -1352,13 +1489,14 @@ async function putOnShopList(name, { quiet = false, qty, unit, zone, flex = fals
   const buyQty = buyFlex ? 0 : Number(qty || parsed.qty);
   const buyUnit = canonicalUnit(unit || parsed.unit) || guessUnit(label);
   const dest = zone || guessZone(label);
-  const existing = state.items.find((i) => i.name.toLowerCase() === label.toLowerCase());
+  const existing = findItemByName(label);
   if (existing) {
     existing.wanted = true;
     existing.buyQty = buyQty;
     existing.buyUnit = buyUnit;
     existing.buyFlex = buyFlex;
     existing.zone = existing.zone || dest;
+    existing.name = preferredName(label) || existing.name;
     existing.updatedAt = new Date().toISOString();
     return true;
   }
@@ -1366,7 +1504,7 @@ async function putOnShopList(name, { quiet = false, qty, unit, zone, flex = fals
   const tracking = guessTracking(label, category, buyUnit);
   state.items.unshift({
     id: uid(),
-    name: label,
+    name: preferredName(label) || label,
     category,
     zone: dest,
     location: spotsFor(dest)[1] || spotsFor(dest)[0],
@@ -1405,7 +1543,7 @@ async function addToShop(event) {
   const qty = parsed.qty || (qtyField > 0 ? qtyField : null);
   const unit = parsed.unit || $("shopAddUnit")?.value || guessUnit(parsed.name);
   const zone = $("shopAddZone")?.value || guessZone(parsed.name);
-  const existing = state.items.find((i) => i.name.toLowerCase() === parsed.name.toLowerCase());
+  const existing = findItemByName(parsed.name);
   if (existing && needsBuy(existing) && Number(existing.buyQty || 0) === Number(qty || 0) && Boolean(existing.buyFlex) === !qty) {
     toast(`${existing.name} ya está en la lista`);
   } else {
@@ -1442,11 +1580,54 @@ async function onSubmit(event) {
     updatedAt: new Date().toISOString(),
   };
   if (!payload.name) return;
+  payload.name = preferredName(payload.name) || payload.name;
   const idx = state.items.findIndex((i) => i.id === payload.id);
-  if (idx >= 0) state.items[idx] = { ...state.items[idx], ...payload };
-  else state.items.unshift({ ...payload, createdAt: payload.updatedAt });
-  await save();
-  toast(idx >= 0 ? "Producto actualizado" : "Producto registrado");
+  if (idx >= 0) {
+    const twin = state.items.find((i, n) => n !== idx && sameProduct(i.name, payload.name));
+    if (twin) {
+      state.items = state.items.filter((i) => i.id !== twin.id);
+      state.items[state.items.findIndex((i) => i.id === payload.id)] = {
+        ...state.items.find((i) => i.id === payload.id),
+        ...payload,
+        qty:
+          trackingOf({ ...payload }) === "cuenta"
+            ? Number(payload.qty || 0) + Number(twin.qty || 0)
+            : Number(payload.qty) > 0 || Number(twin.qty) > 0
+              ? Math.max(Number(payload.qty || 0), Number(twin.qty || 0), 1)
+              : 0,
+        wanted: Boolean(payload.wanted || twin.wanted),
+      };
+      await save();
+      toast(`Actualizado y unido con el duplicado`);
+    } else {
+      state.items[idx] = { ...state.items[idx], ...payload };
+      await save();
+      toast("Producto actualizado");
+    }
+  } else {
+    const twin = findItemByName(payload.name);
+    if (twin) {
+      Object.assign(twin, {
+        ...payload,
+        id: twin.id,
+        createdAt: twin.createdAt,
+        name: preferredName(payload.name) || twin.name,
+        qty:
+          trackingOf(payload) === "cuenta" || trackingOf(twin) === "cuenta"
+            ? Number(twin.qty || 0) + Number(payload.qty || 0)
+            : Number(payload.qty) > 0 || Number(twin.qty) > 0
+              ? 1
+              : 0,
+        wanted: Boolean(twin.wanted || payload.wanted),
+      });
+      await save();
+      toast(`Se unió con ${twin.name}`);
+    } else {
+      state.items.unshift({ ...payload, createdAt: payload.updatedAt });
+      await save();
+      toast("Producto registrado");
+    }
+  }
   resetForm();
   setView("inventario");
 }
