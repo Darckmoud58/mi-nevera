@@ -258,7 +258,7 @@ function statusOf(item) {
   if (inFridge(item) && days !== null && days < 0) return "expired";
   if (inFridge(item) && days !== null && days <= 3) return "soon";
   if (!inFridge(item)) return "low";
-  if (trackingOf(item) === "cuenta" && Number(item.qty) <= Number(item.minQty || 0)) return "low";
+  if (trackingOf(item) === "cuenta" && Number(item.qty) < Number(item.minQty || 0)) return "low";
   return "ok";
 }
 
@@ -304,7 +304,7 @@ function needsBuy(item) {
   const st = statusOf(item);
   if (st === "expired") return true;
   if (!inFridge(item)) return true;
-  if (trackingOf(item) === "cuenta") return Number(item.qty) <= Number(item.minQty || 0);
+  if (trackingOf(item) === "cuenta") return Number(item.qty) < Number(item.minQty || 0);
   return false;
 }
 
@@ -341,7 +341,10 @@ function kitchenNudge(item) {
 
 function shopWhy(item) {
   const unit = item.buyUnit || (trackingOf(item) === "hay" ? "pzas" : item.unit || "pzas");
-  const how = isBuyFlex(item) && !(Number(item.buyQty) > 0) ? "Cantidad al comprar" : `Traer ${formatQty(plannedBuy(item))} ${unit}`;
+  const n = Number(item.buyQty) > 0 ? Number(item.buyQty) : plannedBuy(item);
+  const how = isBuyFlex(item) && !(Number(item.buyQty) > 0)
+    ? `Cantidad al comprar · ${unit}`
+    : `Traer ${formatQty(n)} ${unit}`;
   if (needsToss(item)) return `Caducó · ${how}`;
   if (item.wanted && inFridge(item)) return `Lo anotaste · ${how}`;
   if (!inFridge(item)) return `Se acabó · ${how}`;
@@ -703,26 +706,33 @@ function renderShop() {
     : "";
   $("shopList").innerHTML = items.length
     ? items
-        .map(
-          (item) => `<article class="shop-row">
-            <button type="button" class="check" data-act="bought" data-id="${item.id}" aria-label="Ya lo compré"></button>
-            <div>
+        .map((item) => {
+          const unit = item.buyUnit || item.unit || "pzas";
+          const flex = isBuyFlex(item);
+          const shown = flex ? "" : escapeHtml(formatQty(Math.max(qtyStep(unit), plannedBuy(item) || 1)));
+          return `<article class="shop-row" data-id="${item.id}">
+            <button type="button" class="check" data-act="bought" data-id="${item.id}" aria-label="Ya lo compré" title="Ya lo compré"></button>
+            <div class="shop-main">
               <h3>${escapeHtml(item.name)}</h3>
               <p>${escapeHtml(shopWhy(item))}</p>
+              <div class="shop-qty-row">
+                <span class="shop-qty-label">Cantidad</span>
+                <div class="qty shop-qty">
+                  <button type="button" data-act="buy-minus" data-id="${item.id}" aria-label="Menos a comprar">−</button>
+                  <input class="qty-input" type="number" min="0" step="${qtyStep(unit)}" inputmode="decimal" data-qty="buy" data-id="${item.id}" value="${shown}" placeholder="1" aria-label="Cantidad a comprar" />
+                  <button type="button" data-act="buy-plus" data-id="${item.id}" aria-label="Más a comprar">+</button>
+                </div>
+                <select class="buy-unit" data-buy-unit data-id="${item.id}" aria-label="Unidad">
+                  ${UNITS.map((u) => `<option value="${u}" ${u === unit ? "selected" : ""}>${u}</option>`).join("")}
+                </select>
+              </div>
             </div>
             <div class="shop-side">
-              <div class="qty shop-qty">
-                <button type="button" data-act="buy-minus" data-id="${item.id}" aria-label="Menos a comprar">−</button>
-                <input class="qty-input" type="number" min="0" step="${qtyStep(item.buyUnit || item.unit)}" inputmode="decimal" data-qty="buy" data-id="${item.id}" value="${isBuyFlex(item) ? "" : escapeHtml(formatQty(plannedBuy(item)))}" placeholder="?" aria-label="Cantidad a comprar" />
-                <button type="button" data-act="buy-plus" data-id="${item.id}" aria-label="Más a comprar">+</button>
-              </div>
-              <select class="buy-unit" data-buy-unit data-id="${item.id}" aria-label="Unidad">
-                ${UNITS.map((u) => `<option value="${u}" ${u === (item.buyUnit || item.unit || "pzas") ? "selected" : ""}>${u}</option>`).join("")}
-              </select>
-              ${needsToss(item) ? `<button class="tiny danger" data-act="toss" data-id="${item.id}">Ya la tiré</button>` : `<button class="tiny" data-act="unlist" data-id="${item.id}">Quitar</button>`}
+              <button type="button" class="tiny buy" data-act="bought" data-id="${item.id}">Ya lo compré</button>
+              ${needsToss(item) ? `<button type="button" class="tiny danger" data-act="toss" data-id="${item.id}">Ya la tiré</button>` : `<button type="button" class="tiny" data-act="unlist" data-id="${item.id}">Quitar</button>`}
             </div>
-          </article>`
-        )
+          </article>`;
+        })
         .join("")
     : emptyState("Lista en blanco", "Escribe arriba o toca una idea. Si no sabes cuánto, déjalo en blanco y lo decides al comprar.");
 }
@@ -1059,6 +1069,17 @@ async function onListClick(event) {
     item.updatedAt = new Date().toISOString();
   }
   if (btn.dataset.act === "bought") {
+    const row = btn.closest(".shop-row");
+    const qtyInput = row?.querySelector('input[data-qty="buy"]');
+    const unitSel = row?.querySelector("[data-buy-unit]");
+    if (unitSel?.value) item.buyUnit = unitSel.value;
+    if (qtyInput) {
+      const typed = Number(String(qtyInput.value || "").replace(",", "."));
+      if (Number.isFinite(typed) && typed > 0) {
+        item.buyQty = typed;
+        item.buyFlex = false;
+      }
+    }
     if (!markBought(item)) return;
   }
   await save();
@@ -1179,11 +1200,10 @@ function parseShopInput(raw) {
 function plannedBuy(item) {
   const n = Number(item.buyQty);
   if (n > 0) return n;
-  if (item.buyFlex) return 0;
   if (trackingOf(item) === "cuenta") {
     const need = Number(item.minQty || 1);
     const have = Number(item.qty || 0);
-    return Math.max(1, need - have + 1);
+    return Math.max(1, need - have);
   }
   return 1;
 }
@@ -1195,29 +1215,29 @@ function markBought(item) {
   if (!spots.includes(item.location)) item.location = spots[1] || spots[0];
   item.category = item.category || guessCategory(item.name);
   item.updatedAt = new Date().toISOString();
+  item.wanted = false;
+  item.buyFlex = false;
+
   if (trackingOf(item) === "hay") {
-    item.wanted = false;
-    item.buyFlex = false;
     item.qty = 1;
     item.unit = "hay";
     item.expiry = item.expiry || "";
+    item.buyQty = 0;
     toast(`${item.name}: ya hay en ${zoneLabel(item.zone).toLowerCase()}`);
     return true;
   }
-  if (!(Number(item.buyQty) > 0)) {
-    toast(`¿Cuánto ${item.name} trajiste? Escríbelo y tacha de nuevo`);
-    const input = document.querySelector(`input[data-qty="buy"][data-id="${item.id}"]`);
-    input?.classList.add("is-asking");
-    input?.focus();
-    return false;
-  }
-  const n = Number(item.buyQty);
-  item.wanted = false;
-  item.buyFlex = false;
+
+  let n = Number(item.buyQty);
+  if (!(n > 0)) n = plannedBuy(item);
+  if (!(n > 0)) n = qtyStep(unit) || 1;
+  item.buyQty = n;
   item.tracking = "cuenta";
   item.unit = unit;
   item.qty = n;
-  item.minQty = Number(item.minQty || 1);
+  const min = Number(item.minQty || 1);
+  item.minQty = min;
+  // Si trajiste exactamente el mínimo, ya no debe quedarse en compras.
+  if (item.qty <= item.minQty) item.minQty = Math.max(0, item.qty - 1);
   toast(`${item.name}: ${formatQty(n)} ${unit} en ${zoneLabel(item.zone).toLowerCase()}`);
   return true;
 }

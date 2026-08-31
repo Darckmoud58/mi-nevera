@@ -305,14 +305,18 @@ h1 {
 
 .shop-row {
   display: grid;
-  grid-template-columns: 44px 1fr auto;
-  gap: 10px;
-  align-items: center;
+  grid-template-columns: 44px 1fr;
+  gap: 10px 12px;
+  align-items: start;
   padding: 12px;
   border-radius: 18px;
   background: #fff;
   border: 1px solid var(--line);
   animation: pop 0.22s ease;
+}
+
+.shop-main {
+  min-width: 0;
 }
 
 .shop-row h3 {
@@ -326,9 +330,24 @@ h1 {
   color: var(--muted);
 }
 
+.shop-qty-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.shop-qty-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .check {
   width: 34px;
   height: 34px;
+  margin-top: 2px;
   border: 2px solid #c5d6c9;
   border-radius: 50%;
   background: #fff;
@@ -342,9 +361,11 @@ h1 {
 }
 
 .shop-side {
-  display: grid;
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  justify-items: end;
+  justify-content: flex-start;
 }
 
 .buy-unit {
