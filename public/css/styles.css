@@ -871,6 +871,12 @@ h1 {
   gap: 6px;
 }
 
+.glance-low {
+  margin: 8px 2px 0;
+  color: var(--steel);
+  font-weight: 600;
+}
+
 .nfc-hint {
   text-align: left;
   margin: 16px 0;
