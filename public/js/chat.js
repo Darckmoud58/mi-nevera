@@ -153,7 +153,7 @@ async function onChatSubmit(event) {
     if (!token) {
       wait.classList.remove("busy");
       wait.textContent = "Sin cuenta puedo sugerir recetas con lo que hay. Para platicar de lo demás, entren desde Hogar.";
-      addRecipeCards(suggestRecipes(ctx.items()));
+      addRecipeCards(suggestRecipes(ctx.items(), 3, ctx.tastes()));
       return;
     }
     const res = await fetch("/api/ayuda", {
@@ -162,6 +162,7 @@ async function onChatSubmit(event) {
       body: JSON.stringify({
         question,
         items: ctx.items(),
+        tastes: ctx.tastes(),
         history: chatHistory.slice(-12),
       }),
     });

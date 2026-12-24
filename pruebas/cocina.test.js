@@ -3,7 +3,7 @@ import test from "node:test";
 import { nameKey, preferredName, todayISO } from "../public/js/catalogo.js";
 import {
   INGREDIENTS, RECIPES, addDays, allowedRecipes, buyAmount, compareStores, convertQty, estimate, ingredientOf,
-  latestPrices, missingFor, planMenu, stockByIngredient, unitPrice, useIngredients,
+  ALLERGIES, latestPrices, mainProtein, missingFor, planMenu, priceBook, recipeById, recipeFilter, stockByIngredient, unitPrice, useIngredients,
 } from "../public/js/cocina.js";
 import { mergeById } from "../public/js/unir.js";
 
@@ -60,24 +60,36 @@ test("compra presentaciones completas o lo justo a granel", () => {
   assert.deepEqual(buyAmount(INGREDIENTS.leche, 1300), { qty: 2, unit: "l" });
 });
 
-test("el presupuesto usa sus precios antes que el estimado", () => {
+test("el presupuesto usa precios reales antes que el estimado", () => {
   const miss = [{ ing: INGREDIENTS.leche, missing: 1500, need: 1500 }];
-  assert.deepEqual(estimate(miss, []), { total: 54, known: 0, count: 1 });
-  assert.deepEqual(estimate(miss, latestPrices([price("Leche", "soriana", 20, 1, "l")])), { total: 40, known: 1, count: 1 });
+  const none = estimate(miss, priceBook());
+  assert.deepEqual([none.total, none.known], [54, 0]);
+  const pub = [{ ing: "leche", store: "walmart", price: 21, size: 1000, unit: "ml", date: todayISO(), product: "x" }];
+  const mine = estimate(miss, priceBook([price("Leche", "soriana", 20, 1, "l")], pub));
+  assert.deepEqual([mine.total, mine.known, mine.store], [40, 1, "soriana"]);
+  assert.equal(estimate(miss, priceBook([price("Leche", "soriana", 20, 1, "l")], pub), "walmart").total, 42);
+});
+
+test("entre precio propio y de Profeco gana el más reciente", () => {
+  const pub = (date) => [{ ing: "arroz", store: "walmart", price: 15, size: 900, unit: "g", date, product: "x" }];
+  const own = [price("Arroz", "walmart", 30, 1, "kg", "2026-05-05")];
+  assert.equal(priceBook(own, pub("2026-05-04")).byIng.arroz.walmart.price, 30);
+  assert.equal(priceBook(own, pub("2026-05-05")).byIng.arroz.walmart.price, 30);
+  assert.equal(priceBook(own, pub("2026-05-06")).byIng.arroz.walmart.price, 15);
 });
 
 test("compara solo productos con precio en todas las tiendas", () => {
   const rows = [{ name: "Leche", qty: 2, unit: "l" }, { name: "Jitomate", qty: 500, unit: "g" }, { name: "Arroz", qty: 1, unit: "kg" }];
-  const r = compareStores(rows, [
+  const r = compareStores(rows, priceBook([
     price("Leche", "walmart", 30, 1, "l"), price("Leche", "aurrera", 26, 1, "l"),
     price("Jitomate", "walmart", 40, 1, "kg"), price("Jitomate", "aurrera", 60, 1, "kg"),
     price("Arroz", "aurrera", 5, 1, "kg"),
-  ]);
+  ]));
   assert.equal(r.common, 2);
   assert.deepEqual(r.ranking.map((s) => [s.id, s.total]), [["walmart", 80], ["aurrera", 82]]);
   assert.equal(r.split.total, 72);
   assert.equal(r.split.saving, 8);
-  assert.equal(compareStores(rows, [price("Leche", "walmart", 30, 1, "l")]).ranking.length, 0);
+  assert.equal(compareStores(rows, priceBook([price("Leche", "walmart", 30, 1, "l")])).ranking.length, 0);
 });
 
 test("usa el precio más reciente y el precio por kilo", () => {
@@ -88,7 +100,7 @@ test("usa el precio más reciente y el precio por kilo", () => {
 
 test("arma menús completos, sin lo que se evita y baja el costo con presupuesto", () => {
   for (let i = 0; i < 25; i += 1) {
-    const base = { items: [], prices: [], people: 4, days: 7, slots: ["d", "c", "n"], start: "2026-12-30" };
+    const base = { items: [], book: priceBook(), people: 4, days: 7, slots: ["d", "c", "n"], start: "2026-12-30" };
     const free = planMenu({ ...base, budget: 0 });
     assert.equal(free.meals.length, 21);
     assert.equal(free.meals.at(-1).day, "2027-01-05");
@@ -107,7 +119,7 @@ test("aprovecha lo que está por caducar", () => {
   const items = [item("Lentejas", 500, "g", { expiry: addDays(todayISO(), 2) }), item("Espinaca", 200, "g", { expiry: addDays(todayISO(), 1) })];
   let hits = 0;
   for (let i = 0; i < 20; i += 1) {
-    const { meals } = planMenu({ items, prices: [], people: 4, days: 3, slots: ["n"], start: todayISO(), budget: 0 });
+    const { meals } = planMenu({ items, book: priceBook(), people: 4, days: 3, slots: ["n"], start: todayISO(), budget: 0 });
     if (meals.some((m) => ["lentejas", "espagueti-espinaca"].includes(m.recipeId))) hits += 1;
   }
   assert.ok(hits >= 18, String(hits));
@@ -125,4 +137,35 @@ test("une cambios de dos teléfonos", () => {
   const mine = [{ id: 1, q: 5 }, { id: 3, q: 1 }];
   const theirs = [{ q: 1, id: 1 }, { id: 2, q: 1 }, { id: 3, q: 9 }, { id: 4, q: 1 }];
   assert.deepEqual(mergeById(base, mine, theirs), [{ id: 1, q: 5 }, { id: 3, q: 9 }, { id: 4, q: 1 }]);
+});
+
+test("ninguna alergia deja pasar un ingrediente que la contenga", () => {
+  const contains = {
+    huevo: ["huevo", "mayonesa"], lacteo: ["leche", "queso", "crema", "mantequilla", "yogurt"], gluten: ["pan", "bolillo", "espagueti", "sopa", "harina", "avena"],
+    pescado: ["atun", "sardina", "pescado"], soya: ["mayonesa"], maiz: ["tortilla", "tostada", "elote"], marisco: [], nuez: [],
+  };
+  for (const a of ALLERGIES) {
+    const { recipes, banned } = recipeFilter({ allergies: [a.id] });
+    for (const ing of contains[a.id]) assert.ok(banned.has(ing), `${a.id} ${ing}`);
+    assert.ok(recipes.every((r) => !r.needs.some((n) => a.ings.includes(n.ing))), a.id);
+    for (const slot of ["d", "c", "n"]) assert.ok(recipes.filter((r) => r.slots.includes(slot)).length >= 3, `${a.id} ${slot}`);
+    for (const word of a.words.split(",")) assert.deepEqual(recipeFilter({ avoid: word }).unknown, [], word);
+  }
+  assert.deepEqual(recipeFilter({ avoid: "kiwi, cebolla" }).unknown, ["kiwi"]);
+});
+
+test("respeta las proteínas elegidas", () => {
+  const { recipes } = recipeFilter({ proteins: ["pollo", "leguminosas"] });
+  assert.ok(recipes.length > 10);
+  assert.ok(recipes.every((r) => ["pollo", "leguminosas", ""].includes(mainProtein(r))));
+  assert.ok(recipes.every((r) => !r.needs.some((n) => ["huevo", "jamon", "chorizo", "molida", "atun"].includes(n.ing))));
+});
+
+test("la semana reparte las proteínas y casi no repite platillos", () => {
+  for (let i = 0; i < 10; i += 1) {
+    const { meals } = planMenu({ items: [], book: priceBook(), people: 4, days: 7, slots: ["d", "c", "n"], start: "2026-12-28", budget: 0 });
+    const lunches = new Set(meals.filter((m) => m.slot === "c").map((m) => mainProtein(recipeById(m.recipeId))));
+    assert.ok(lunches.size >= 5, [...lunches].join());
+    assert.ok(new Set(meals.map((m) => m.recipeId)).size >= 19);
+  }
 });

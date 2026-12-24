@@ -39,3 +39,10 @@ El presupuesto empieza con estimados generales (`public/js/recetas.js`) y los re
 `npm test`
 
 Jarvis solo responde a cuentas con sesión. Usa Gemini u otro modelo definido en Netlify (`GEMINI_API_KEY`). Las claves no van en el repo.
+
+## Menú semanal y precios
+
+- **Menú**: cuatro preguntas (personas, ciudad y tienda; presupuesto; alergias; proteínas) y arma siete días. `public/js/cocina.js` hace el plan; las recetas están en `public/js/recetas.js`.
+- **Precios**: `/api/precios` consulta el servicio público de Profeco, Quién es Quién en los Precios, y guarda la respuesta 12 horas. Solo Walmart, Bodega Aurrerá y Soriana. Las reglas para reconocer cada producto están en `servidor/profeco.mjs`.
+- Los precios son de referencia: tienen fecha y sucursal, y pueden cambiar. Si Profeco no responde, la app usa la última copia o un estimado, y lo dice.
+- Las alergias quitan ingredientes conocidos. No detectan trazas ni reemplazan leer etiquetas.

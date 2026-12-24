@@ -5,6 +5,9 @@
   "functions": {
     "api/ayuda.mjs": {
       "maxDuration": 30
+    },
+    "api/precios.mjs": {
+      "maxDuration": 60
     }
   },
   "headers": [

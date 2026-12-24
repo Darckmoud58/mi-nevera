@@ -69,8 +69,8 @@ import {
   forgetKitchen,
   loadKitchenData,
   openPrice,
-  refreshPlanForm,
   render as renderKitchen,
+  tastes,
 } from "./menu.js";
 import {
   clone,
@@ -785,7 +785,6 @@ async function startLocal() {
   showGate("authGate", false);
   await load();
   await loadKitchenData();
-  refreshPlanForm();
   render();
   applyDeepLink();
 }
@@ -831,7 +830,6 @@ async function bootCloud() {
     await loadKitchenData();
     showGate("authGate", false);
     showGate("houseGate", false);
-    refreshPlanForm();
     render();
     applyDeepLink();
     if (getRole() === "guest") toast("Entraste como visita: puedes ver, no editar");
@@ -1492,7 +1490,7 @@ function bind() {
     toast("En este hogar solo puedes consultar");
     return false;
   };
-  const shared = { items: () => state.items, save, toast, setView, putOnShopList, canChange, canEdit, house: () => (state.houseReady ? getHousehold()?.id || "" : "") };
+  const shared = { tastes, items: () => state.items, save, toast, setView, putOnShopList, canChange, canEdit, house: () => (state.houseReady ? getHousehold()?.id || "" : "") };
   bindMenu(shared);
   bindChat(shared);
 }

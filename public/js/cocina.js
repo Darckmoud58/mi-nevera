@@ -10,6 +10,8 @@ export const STORES = [
   { id: "soriana", name: "Soriana" },
   { id: "otra", name: "Mercado u otra" },
 ];
+/** Tiendas donde se arma el presupuesto. */
+export const MAIN_STORES = STORES.slice(0, 3);
 
 export const SLOTS = [
   { id: "d", name: "Desayuno" },
@@ -37,17 +39,40 @@ export const RECIPES = RECIPE_ROWS.map(([id, name, minutes, slots, needs, steps]
 }));
 
 const MEAT = new Set(["pollo", "pechuga", "molida", "bistec", "cerdo", "jamon", "chorizo", "atun", "sardina", "pescado", "consome"]);
-const GROUPS = {
-  carne: ["pollo", "pechuga", "molida", "bistec", "cerdo", "jamon", "chorizo"],
-  lacteo: ["queso", "crema", "leche", "mantequilla", "yogurt"],
-  gluten: ["pan", "bolillo", "espagueti", "sopa", "harina", "avena", "consome"],
-  trigo: ["pan", "bolillo", "espagueti", "sopa", "harina"],
-  marisco: ["atun", "sardina", "pescado"],
-  pescado: ["atun", "sardina", "pescado"],
-  picante: ["chile", "poblano", "chipotle", "guajillo", "chorizo"],
-};
+
+/** Proteínas que se pueden elegir y los ingredientes de cada una. */
+export const PROTEINS = [
+  { id: "pollo", name: "Pollo", ings: ["pollo", "pechuga"] },
+  { id: "res", name: "Res", ings: ["bistec", "molida"] },
+  { id: "cerdo", name: "Cerdo", ings: ["cerdo", "chorizo"] },
+  { id: "pescado", name: "Pescado, atún y sardina", ings: ["pescado", "atun", "sardina"] },
+  { id: "huevo", name: "Huevo", ings: ["huevo"] },
+  { id: "jamon", name: "Jamón", ings: ["jamon"] },
+  { id: "leguminosas", name: "Frijol y lenteja", ings: ["frijol", "lenteja"] },
+];
+export const ALL_PROTEINS = PROTEINS.map((p) => p.id);
+
+/**
+ * Alergias. Se quita lo que contiene el alérgeno y también lo industrial que suele contenerlo.
+ * "note" avisa de lo que una receta no puede garantizar.
+ */
+export const ALLERGIES = [
+  { id: "huevo", name: "Huevo", words: "huevo", ings: ["huevo", "mayonesa", "sopa", "espagueti", "pan"], note: "Pan y pastas pueden llevar huevo: quité los de las recetas." },
+  { id: "lacteo", name: "Leche y lácteos", words: "lacteo,leche,lactosa,queso", ings: ["leche", "queso", "crema", "mantequilla", "yogurt", "jamon", "chorizo", "pan", "consome"], note: "También quité embutidos, pan de caja y consomé, que pueden llevar leche." },
+  { id: "gluten", name: "Trigo o gluten", words: "gluten,trigo,celiaco,harina", ings: ["pan", "bolillo", "espagueti", "sopa", "harina", "avena", "consome", "jamon", "chorizo", "tostada"], note: "Elige tortilla de maíz que diga “libre de gluten”." },
+  { id: "pescado", name: "Pescado", words: "pescado,atun,sardina", ings: ["pescado", "atun", "sardina"] },
+  { id: "marisco", name: "Mariscos", words: "marisco,camaron,crustaceo,molusco", ings: ["consome", "pescado"], note: "Quité el pescado porque suele prepararse junto a mariscos." },
+  { id: "nuez", name: "Cacahuate o nueces", words: "cacahuate,nuez,almendra,mani,semilla", ings: ["avena", "pan"], note: "Ninguna receta lleva cacahuate o nueces, pero revisa las etiquetas por trazas." },
+  { id: "soya", name: "Soya", words: "soya,soja", ings: ["atun", "mayonesa", "consome", "jamon", "chorizo", "pan"], note: "Usa aceite que no sea de soya: maíz, canola u oliva." },
+  { id: "maiz", name: "Maíz", words: "maiz,elote", ings: ["tortilla", "tostada", "elote", "consome", "jamon"], note: "Usa aceite que no sea de maíz." },
+];
 
 export const isVegetarian = (recipe) => !recipe.needs.some((n) => MEAT.has(n.ing));
+/** Proteína principal de una receta: la de mayor cantidad que no sea acompañamiento. */
+export function mainProtein(recipe) {
+  const order = ["pollo", "res", "cerdo", "pescado", "huevo", "jamon", "leguminosas"];
+  return order.find((id) => recipe.needs.some((n) => PROTEINS.find((p) => p.id === id).ings.includes(n.ing) && (n.ing !== "huevo" || n.qty >= 4))) || "";
+}
 export const recipeById = (id) => RECIPES.find((r) => r.id === id) || null;
 
 const stems = (text) => foldText(text).split(" ").filter(Boolean).map(singularStem);
@@ -143,7 +168,7 @@ export function buyAmount(ing, missing) {
 function priceCost(price, ing, need) {
   const size = toBase(ing, price.size, price.unit);
   if (!(size.val > 0) || size.dim !== need.dim) return Number(price.price);
-  const times = ing?.bulk ? need.val / size.val : Math.max(1, Math.ceil(need.val / size.val - 0.02));
+  const times = ing?.bulk || price.loose ? need.val / size.val : Math.max(1, Math.ceil(need.val / size.val - 0.02));
   return Number(price.price) * times;
 }
 
@@ -159,36 +184,106 @@ export function latestPrices(prices) {
   return [...map.values()];
 }
 
-/** Costo de lo que falta: tu precio más bajo anotado o, si no hay, un estimado general. */
-export function estimate(missing, latest) {
-  let total = 0;
-  let known = 0;
-  for (const row of missing) {
-    const need = { dim: row.ing.base, val: row.missing };
-    const mine = latest.filter((p) => ingredientOf(p.name)?.id === row.ing.id).map((p) => priceCost(p, row.ing, need));
-    if (mine.length) {
-      known += 1;
-      total += Math.min(...mine);
-    } else {
-      const unit = row.ing.bulk && row.ing.base !== "pza" ? 1000 : row.ing.bulk ? 1 : row.ing.pack;
-      total += priceCost({ price: row.ing.approx, size: unit, unit: row.ing.base === "pza" ? "pzas" : row.ing.base }, row.ing, need);
-    }
+/**
+ * Junta los precios de la familia con los públicos de Profeco.
+ * Para el mismo ingrediente y tienda gana el más reciente; en empate, el de la familia.
+ */
+export function priceBook(family = [], published = []) {
+  const byIng = {};
+  const put = (id, price) => {
+    const stores = (byIng[id] ||= {});
+    const now = stores[price.store];
+    if (!now || price.date > now.date || (price.date === now.date && now.source === "profeco")) stores[price.store] = price;
+  };
+  for (const p of published) {
+    if (INGREDIENTS[p.ing]) put(p.ing, { ...p, source: "profeco" });
   }
-  return { total: Math.round(total), known, count: missing.length };
+  const own = latestPrices(family);
+  for (const p of own) {
+    const ing = ingredientOf(p.name);
+    if (ing) put(ing.id, { ...p, product: p.name, source: "familia" });
+  }
+  const byName = {};
+  for (const p of own) (byName[nameKey(p.name)] ||= {})[p.store] = { ...p, product: p.name, source: "familia" };
+  return { byIng, byName };
 }
 
-/** Recetas que no llevan lo que se quiere evitar. */
-export function allowedRecipes({ avoid = "", vegetarian = false } = {}) {
-  const words = String(avoid).split(/[,;\n]| y /).map((w) => stems(w).join(" ")).filter(Boolean);
-  const banned = new Set();
-  for (const word of words) {
-    for (const [group, ids] of Object.entries(GROUPS)) if (word === group || word === singularStem(group)) ids.forEach((id) => banned.add(id));
-    for (const ing of Object.values(INGREDIENTS)) {
-      if ([ing.label, ...ing.aliases].some((a) => ` ${stems(a).join(" ")} `.includes(` ${word} `))) banned.add(ing.id);
-    }
+const approxCost = (ing, need) => {
+  const size = ing.bulk && ing.base !== "pza" ? 1000 : ing.bulk ? 1 : ing.pack;
+  return priceCost({ price: ing.approx, size, unit: ing.base === "pza" ? "pzas" : ing.base }, ing, need);
+};
+
+/** Qué se compraría de cada ingrediente en una tienda, y a cuánto. */
+function lineFor(row, book, store) {
+  const need = { dim: row.ing.base, val: row.missing };
+  const stores = book.byIng[row.ing.id] || {};
+  if (stores[store]) return { ...row, cost: priceCost(stores[store], row.ing, need), price: stores[store], at: store };
+  let best = null;
+  for (const id of Object.keys(stores)) {
+    const cost = priceCost(stores[id], row.ing, need);
+    if (!best || cost < best.cost) best = { ...row, cost, price: stores[id], at: id };
   }
-  return RECIPES.filter((r) => (!vegetarian || isVegetarian(r)) && !r.needs.some((n) => banned.has(n.ing)));
+  return best || { ...row, cost: approxCost(row.ing, need), price: null, at: "" };
 }
+
+/**
+ * Costo de comprar lo que falta en una tienda. Lo que esa tienda no tiene registrado se toma
+ * de otra tienda o, al final, de un estimado general; "known" y "here" dicen cuánto es real.
+ */
+export function estimate(missing, book, store = "") {
+  const at = (id) => {
+    const lines = missing.map((row) => lineFor(row, book, id));
+    return {
+      store: id,
+      lines,
+      total: Math.round(lines.reduce((t, l) => t + l.cost, 0)),
+      known: lines.filter((l) => l.price).length,
+      here: lines.filter((l) => l.at === id).length,
+      count: lines.length,
+    };
+  };
+  const options = MAIN_STORES.map((s) => at(s.id));
+  const chosen = options.find((o) => o.store === store) || options.reduce((a, b) => (b.total < a.total || (b.total === a.total && b.here > a.here) ? b : a));
+  return { ...chosen, options };
+}
+
+/** Recetas que respetan alergias, proteínas y gustos. "unknown": lo que se escribió y no se reconoce. */
+export function recipeFilter({ avoid = "", vegetarian = false, allergies = [], proteins = ALL_PROTEINS } = {}) {
+  const banned = new Set();
+  const unknown = [];
+  for (const a of ALLERGIES) if (allergies.includes(a.id)) a.ings.forEach((id) => banned.add(id));
+  for (const p of PROTEINS) if (!proteins.includes(p.id)) p.ings.forEach((id) => banned.add(id));
+  for (const raw of String(avoid).split(/[,;\n]| y /)) {
+    const word = stems(raw).join(" ");
+    if (!word) continue;
+    let hit = false;
+    for (const a of ALLERGIES) {
+      if (a.words.split(",").some((w) => stems(w).join(" ") === word)) {
+        a.ings.forEach((id) => banned.add(id));
+        hit = true;
+      }
+    }
+    if (word === "carne") {
+      ["pollo", "pechuga", "molida", "bistec", "cerdo", "jamon", "chorizo"].forEach((id) => banned.add(id));
+      hit = true;
+    }
+    if (word === "picante") {
+      ["chile", "poblano", "chipotle", "guajillo", "chorizo"].forEach((id) => banned.add(id));
+      hit = true;
+    }
+    for (const ing of Object.values(INGREDIENTS)) {
+      if ([ing.label, ...ing.aliases].some((alias) => ` ${stems(alias).join(" ")} `.includes(` ${word} `))) {
+        banned.add(ing.id);
+        hit = true;
+      }
+    }
+    if (!hit) unknown.push(raw.trim());
+  }
+  const recipes = RECIPES.filter((r) => (!vegetarian || isVegetarian(r)) && !r.needs.some((n) => banned.has(n.ing)));
+  return { recipes, unknown, banned };
+}
+
+export const allowedRecipes = (settings) => recipeFilter(settings).recipes;
 
 export function addDays(iso, n) {
   const d = new Date(`${iso}T12:00:00`);
@@ -196,12 +291,11 @@ export function addDays(iso, n) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Arma el menú: usa primero lo que caduca y lo que ya hay, varía y respeta el presupuesto si se puede. */
-export function planMenu({ items, prices, budget, people, days, slots, start, avoid, vegetarian, random = Math.random }) {
-  const pool = allowedRecipes({ avoid, vegetarian });
+/** Arma el menú: usa primero lo que caduca y lo que ya hay, reparte las proteínas y respeta el presupuesto si se puede. */
+export function planMenu({ items, book, budget, people, days, slots, start, store = "", random = Math.random, ...tastes }) {
+  const pool = allowedRecipes(tastes).map((r) => ({ ...r, protein: mainProtein(r) }));
   const stock = stockByIngredient(items);
-  const latest = latestPrices(prices);
-  const cost = (meals) => estimate(missingFor(meals, stock), latest).total;
+  const cost = (meals) => estimate(missingFor(meals, stock), book, store).total;
   const meals = [];
   const emptySlots = new Set();
   let spent = 0;
@@ -218,13 +312,14 @@ export function planMenu({ items, prices, budget, people, days, slots, start, av
         const meal = { recipe, recipeId: recipe.id, slot, people, day: addDays(start, day) };
         const extra = cost([...meals, meal]) - spent;
         const uses = meals.filter((m) => m.recipeId === recipe.id).length;
-        const main = recipe.needs[0].ing;
-        const near = meals.slice(-slots.length).some((m) => m.recipe.needs[0].ing === main);
+        const sameProtein = meals.filter((m) => m.slot === slot && m.recipe.protein === recipe.protein).length;
+        const newProtein = recipe.protein && !meals.some((m) => m.recipe.protein === recipe.protein);
+        const yesterday = meals.some((m) => m.recipeId === recipe.id && m.day >= addDays(start, day - 1));
         const rescue = recipe.needs.filter((n) => {
           const left = stock[n.ing]?.days;
           return left !== null && left !== undefined && left <= 5 && left >= day;
         }).length;
-        const score = extra / people + uses * 60 + (near ? 12 : 0) - rescue * 15 + random() * 14;
+        const score = extra / people + uses * 60 + (yesterday ? 40 : 0) + sameProtein * 22 - (newProtein ? 15 : 0) - rescue * 15 + random() * 14;
         if (!best || score < best.score) best = { score, meal };
       }
       meals.push(best.meal);
@@ -232,11 +327,14 @@ export function planMenu({ items, prices, budget, people, days, slots, start, av
     }
   }
 
-  for (let turn = 0; budget > 0 && spent > budget && turn < 30; turn += 1) {
+  // Si se pasa, cambia el platillo que más ahorra, sin repetir uno más de dos veces ni dejar una sola proteína.
+  for (let turn = 0; budget > 0 && spent > budget && turn < 40; turn += 1) {
     let best = null;
     meals.forEach((old, index) => {
       for (const recipe of pool) {
-        if (!recipe.slots.includes(old.slot) || meals.filter((m) => m.recipeId === recipe.id).length >= 2) continue;
+        if (recipe.id === old.recipeId || !recipe.slots.includes(old.slot)) continue;
+        if (meals.filter((m) => m.recipeId === recipe.id).length >= 2) continue;
+        if (recipe.protein && recipe.protein !== old.recipe.protein && meals.filter((m) => m.slot === old.slot && m.recipe.protein === recipe.protein).length >= 3) continue;
         const next = meals.slice();
         next[index] = { ...old, recipe, recipeId: recipe.id };
         const total = cost(next);
@@ -247,7 +345,7 @@ export function planMenu({ items, prices, budget, people, days, slots, start, av
     meals.splice(0, meals.length, ...best.next);
     spent = best.total;
   }
-  return { meals: meals.map(({ recipe, ...meal }) => meal), total: spent, emptySlots: [...emptySlots] };
+  return { meals: meals.map(({ recipe, ...meal }) => meal), total: spent, emptySlots: [...emptySlots], choices: pool.length };
 }
 
 /** Otra receta para el mismo tiempo, sin repetir las del menú si hay de dónde. */
@@ -259,9 +357,9 @@ export function swapRecipe(meal, meals, settings, random = Math.random) {
 }
 
 /** Recetas ordenadas por lo que falta en casa. */
-export function suggestRecipes(items, limit = 3) {
+export function suggestRecipes(items, limit = 3, tastes = {}) {
   const stock = stockByIngredient(items);
-  return RECIPES.map((recipe) => {
+  return allowedRecipes(tastes).map((recipe) => {
     const missing = missingFor([{ recipe, people: BASE_PEOPLE }], stock).map((m) => m.ing.label);
     const have = recipe.needs.map((n) => INGREDIENTS[n.ing].label).filter((l) => !missing.includes(l));
     return { id: recipe.id, name: recipe.name, time: `${recipe.minutes} min`, how: recipe.steps[0], have, missing };
@@ -274,18 +372,16 @@ export function suggestRecipes(items, limit = 3) {
  * Compara la lista en cada tienda. Solo declara más barata a una tienda sobre
  * productos con precio en TODAS las comparadas: comparar listas incompletas engaña.
  */
-export function compareStores(rows, prices) {
-  const latest = latestPrices(prices);
+export function compareStores(rows, book) {
   const lines = rows.map((row) => {
     const ing = ingredientOf(row.name);
     const need = toBase(ing, row.qty, row.unit);
+    const found = { ...(ing ? book.byIng[ing.id] : {}), ...book.byName[nameKey(row.name)] };
     const costs = {};
-    for (const p of latest) {
-      if (nameKey(p.name) === nameKey(row.name)) costs[p.store] = { cost: priceCost(p, ing, need), price: p };
-    }
+    for (const [store, price] of Object.entries(found)) costs[store] = { cost: priceCost(price, ing, need), price };
     return { ...row, costs };
   });
-  const stores = STORES.map((s) => {
+  const stores = MAIN_STORES.map((s) => {
     const priced = lines.filter((l) => l.costs[s.id]);
     return { ...s, priced: priced.length, total: priced.reduce((t, l) => t + l.costs[s.id].cost, 0) };
   }).filter((s) => s.priced);

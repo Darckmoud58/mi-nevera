@@ -6,6 +6,9 @@
 [functions.ayuda]
   timeout = 26
 
+[functions.precios]
+  timeout = 26
+
 [[headers]]
   for = "/*"
   [headers.values]

@@ -1600,7 +1600,7 @@ body.readonly .shop-add {
   background: rgba(61, 43, 34, 0.45);
 }
 
-body.readonly #planForm,
+body.readonly [data-menu="wizard"],
 body.readonly #addPriceBtn {
   opacity: 0.55;
   pointer-events: none;
@@ -1687,4 +1687,181 @@ body.readonly #addPriceBtn {
   .card {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Cuestionario del menú */
+.wizard section {
+  display: grid;
+  gap: 14px;
+}
+
+.wizard section[hidden] {
+  display: none;
+}
+
+.wizard h2 {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.wizard fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wizard legend {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wiz-track {
+  height: 6px;
+  border-radius: 99px;
+  background: #efe4d4;
+  overflow: hidden;
+}
+
+.wiz-track span {
+  display: block;
+  height: 100%;
+  background: var(--sage);
+  transition: width 0.25s ease;
+}
+
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form .pick {
+  position: relative;
+  display: block;
+}
+
+.pick input {
+  position: absolute;
+  opacity: 0;
+}
+
+.pick span {
+  display: block;
+  padding: 11px 14px;
+  border: 1px solid rgba(61, 43, 34, 0.18);
+  border-radius: 14px;
+  background: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pick input:checked + span {
+  border-color: var(--sage);
+  background: var(--sage-soft);
+  color: #17634a;
+}
+
+.pick input:focus-visible + span {
+  outline: 2px solid #17634a;
+  outline-offset: 2px;
+}
+
+.form p.safety-warn:empty {
+  display: none;
+}
+
+.safety {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 14px;
+  border-radius: 18px;
+  background: #fff1cf;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.safety p {
+  margin: 0;
+}
+
+.safety-warn {
+  margin: 0;
+  color: #a02c1d;
+  font-weight: 600;
+}
+
+.week-list,
+.compare-list {
+  margin-bottom: 14px;
+}
+
+.week-list {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #fff;
+}
+
+.week-list summary,
+.compare-list summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.week-list ul,
+.compare-list ul,
+.found {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-list li,
+.found li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.week-list em,
+.found em,
+.compare-list em {
+  display: block;
+  font-size: 13px;
+  font-style: normal;
+  color: #6b574c;
+  overflow-wrap: anywhere;
+}
+
+.compare-list li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+}
+
+.found-side {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+
+.price-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.price-search input {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 13px 14px;
+  background: #fbf8f1;
+  color: var(--ink);
+  font: inherit;
 }

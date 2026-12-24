@@ -102,56 +102,25 @@
       <section class="view" id="view-menu" data-view="menu">
         <div class="panel-intro">
           <h2>Menú de la semana</h2>
-          <p>Usa primero lo que ya hay y lo que está por caducar.</p>
+          <p>Siete días con precios de Walmart, Bodega Aurrerá y Soriana.</p>
         </div>
         <div id="menuNotice"></div>
-        <details class="plan-box" id="planBox" open>
-          <summary>Presupuesto y gustos</summary>
-          <form class="form" id="planForm">
-            <div class="grid-3">
-              <label>
-                Presupuesto
-                <input id="planBudget" type="number" min="0" step="any" inputmode="decimal" placeholder="$ 800" />
-              </label>
-              <label>
-                Personas
-                <input id="planPeople" type="number" min="1" max="20" step="1" inputmode="numeric" required />
-              </label>
-              <label>
-                Días
-                <select id="planDays">
-                  <option value="1">1</option>
-                  <option value="3">3</option>
-                  <option value="5">5</option>
-                  <option value="7">7</option>
-                </select>
-              </label>
-            </div>
-            <fieldset class="slot-pick">
-              <legend>¿Qué planeamos?</legend>
-              <label><input type="checkbox" data-plan-slot value="d" /> Desayuno</label>
-              <label><input type="checkbox" data-plan-slot value="c" /> Comida</label>
-              <label><input type="checkbox" data-plan-slot value="n" /> Cena</label>
-            </fieldset>
-            <label>
-              No incluir
-              <input id="planAvoid" maxlength="160" placeholder="Ej. champiñones, cerdo, lácteos" aria-describedby="avoidHint" />
-            </label>
-            <p class="hint" id="avoidHint">Separa con comas. Si es por alergia, revisa también las etiquetas.</p>
-            <label class="check-line"><input id="planVeg" type="checkbox" /> Sin carne ni pescado</label>
-            <button type="submit" class="btn primary" id="planBtn">Armar menú</button>
-          </form>
-        </details>
         <div id="menuBody"></div>
       </section>
 
       <section class="view" id="view-precios" data-view="precios">
         <div class="panel-intro">
           <h2>Precios y ahorro</h2>
-          <p>Anota lo que ves o pagas en cada tienda. Con eso se compara tu lista de compras.</p>
+          <p>Compara tu lista y busca cualquier producto en las tres tiendas.</p>
         </div>
         <div id="priceNotice"></div>
-        <button type="button" class="btn primary wide" id="addPriceBtn">Anotar un precio</button>
+        <form class="price-search" id="searchPriceForm">
+          <label class="sr-only" for="searchPrice">Buscar precio</label>
+          <input id="searchPrice" type="search" minlength="3" maxlength="40" required placeholder="Buscar precio: detergente, café…" autocomplete="off" />
+          <button type="submit" class="btn primary" id="searchPriceBtn">Buscar</button>
+        </form>
+        <div id="searchResults" aria-live="polite"></div>
+        <button type="button" class="btn ghost wide" id="addPriceBtn">Anotar un precio que vi</button>
         <div id="priceBody"></div>
       </section>
 
@@ -382,6 +351,47 @@
         <button type="button" class="btn ghost" id="gateSignOut">Salir de esta cuenta</button>
       </div>
     </div>
+
+    <dialog class="price-sheet wizard" id="wizard" aria-labelledby="wizCount">
+      <form class="form" id="wizForm" novalidate>
+        <div class="wiz-track"><span id="wizBar"></span></div>
+        <p class="money-label" id="wizCount"></p>
+        <section data-step="0">
+          <h2>¿Para cuántos y dónde compran?</h2>
+          <label>Personas que comen<input id="wizPeople" type="number" min="1" max="20" step="1" inputmode="numeric" /></label>
+          <label>Ciudad<select id="wizCity"></select></label>
+          <label>Tienda<select id="wizStore"></select></label>
+          <p class="hint">Los precios vienen de Profeco, que los revisa en tiendas de cada ciudad.</p>
+        </section>
+        <section data-step="1" hidden>
+          <h2>¿Con cuánto cuentan para la semana?</h2>
+          <label>Presupuesto en pesos<input id="wizBudget" type="number" min="1" step="any" inputmode="decimal" placeholder="$" /></label>
+          <div class="suggest-row" id="wizMoney">
+            <button type="button" class="chip" data-money="800">$800</button>
+            <button type="button" class="chip" data-money="1200">$1,200</button>
+            <button type="button" class="chip" data-money="1500">$1,500</button>
+            <button type="button" class="chip" data-money="2000">$2,000</button>
+          </div>
+          <fieldset><legend>¿Qué comidas planeamos cada día?</legend><div class="picks" id="wizSlots"></div></fieldset>
+        </section>
+        <section data-step="2" hidden>
+          <h2>¿Alguien es alérgico a algo?</h2>
+          <label class="pick pick-all"><input type="checkbox" id="wizNobody" /><span>Nadie tiene alergias</span></label>
+          <div class="picks" id="wizAllergies"></div>
+          <label>Otra alergia o algo que no les guste<input id="wizAvoid" maxlength="160" placeholder="Ej. champiñones, nopal, picante" /></label>
+        </section>
+        <section data-step="3" hidden>
+          <h2>¿Qué proteínas quieren?</h2>
+          <label class="pick pick-all"><input type="checkbox" id="wizAll" /><span>Todas</span></label>
+          <div class="picks" id="wizProteins"></div>
+        </section>
+        <p class="safety-warn" id="wizError" role="alert"></p>
+        <div class="form-actions">
+          <button type="submit" class="btn primary" id="wizNext">Siguiente</button>
+          <button type="button" class="btn ghost" id="wizBack">Cancelar</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog class="price-sheet" id="priceSheet" aria-labelledby="priceTitle">
       <form class="form" id="priceForm">

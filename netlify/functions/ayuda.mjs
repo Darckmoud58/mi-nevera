@@ -1,4 +1,4 @@
-import { suggestRecipes } from "../../public/js/cocina.js";
+import { ALLERGIES, ALL_PROTEINS, suggestRecipes } from "../../public/js/cocina.js";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../public/js/config.js";
 
 const cors = {
@@ -323,8 +323,25 @@ function localFridge(question, items) {
   return null;
 }
 
-function systemPrompt(items) {
-  return `Eres Jarvis, el asistente de la nevera de esta casa. Español mexicano, cálido, claro.
+/** Alergias y gustos del hogar, validados: solo valores conocidos y texto corto. */
+function readTastes(raw) {
+  const list = (value, known) => (Array.isArray(value) ? value.filter((x) => known.includes(x)) : []);
+  const proteins = list(raw?.proteins, ALL_PROTEINS);
+  return {
+    allergies: list(raw?.allergies, ALLERGIES.map((a) => a.id)),
+    avoid: String(raw?.avoid || "").replace(/[^\p{L}\d ,.]/gu, " ").slice(0, 160),
+    proteins: proteins.length ? proteins : ALL_PROTEINS,
+  };
+}
+
+function safetyPrompt(tastes) {
+  const names = ALLERGIES.filter((a) => tastes.allergies.includes(a.id)).map((a) => a.name);
+  if (!names.length && !tastes.avoid.trim()) return "";
+  return `REGLA DE SEGURIDAD: en este hogar hay alergias o alimentos que evitar: ${[...names, tastes.avoid].filter(Boolean).join(", ")}. Nunca sugieras recetas, ingredientes ni sustitutos que los contengan. Recuerda revisar etiquetas.\n\n`;
+}
+
+function systemPrompt(items, tastes) {
+  return `${safetyPrompt(tastes)}Eres Jarvis, el asistente de la nevera de esta casa. Español mexicano, cálido, claro.
 Hablas con toda la familia. NUNCA uses nombres propios (ni Mario ni ningún otro) salvo que la persona se presente en el mensaje.
 Di "en casa", "ustedes", "la nevera". No saludes como si hablaras con una sola persona.
 
@@ -424,9 +441,10 @@ export default async (req) => {
       return new Response(JSON.stringify({ error: "Falta la pregunta" }), { status: 400, headers: cors });
     }
     const items = snapshot(Array.isArray(body.items) ? body.items : []);
+    const tastes = readTastes(body.tastes);
     const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
     const messages = [
-      { role: "system", content: systemPrompt(items) },
+      { role: "system", content: systemPrompt(items, tastes) },
       ...history
         .filter((m) => m && m.role && m.content)
         .map((m) => ({
@@ -440,12 +458,12 @@ export default async (req) => {
       const parsed = parseAi(await askModel(messages));
       let recipes = parsed.recipes;
       if (!recipes.length && wantsRecipes(fold(question))) {
-        recipes = suggestRecipes(body.items);
+        recipes = suggestRecipes(body.items, 3, tastes);
       }
       return new Response(JSON.stringify({ reply: parsed.reply, source: "ia", recipes }), { headers: cors });
     } catch {
       const fridge = localFridge(question, items);
-      const recipes = wantsRecipes(fold(question)) ? suggestRecipes(Array.isArray(body.items) ? body.items : []) : [];
+      const recipes = wantsRecipes(fold(question)) ? suggestRecipes(Array.isArray(body.items) ? body.items : [], 3, tastes) : [];
       const reply = recipes.length
         ? "Con lo que hay en casa, esto es lo más cercano:"
         : fridge || "Ahora no tengo conexión con la IA. Puedo ayudar con recetas, qué hay en casa y qué caduca.";
