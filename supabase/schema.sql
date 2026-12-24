@@ -223,3 +223,6 @@ grant execute on function public.member_role(uuid) to authenticated;
 grant execute on function public.create_invite(uuid, text) to authenticated;
 grant execute on function public.accept_invite(text) to authenticated;
 grant execute on function public.create_household(text) to authenticated;
+
+
+-- Después de este archivo, corre también patch-menu-precios.sql (menú, precios y límite de Jarvis).

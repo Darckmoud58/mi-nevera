@@ -1,6 +1,10 @@
 {
   "name": "mi-nevera",
   "private": true,
-  "description": "Inventario del refrigerador de casa",
-  "version": "1.0.0"
+  "type": "module",
+  "description": "Inventario, menú semanal y ahorro en el súper",
+  "version": "2.0.0",
+  "scripts": {
+    "test": "node --test pruebas/*.test.js"
+  }
 }

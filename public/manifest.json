@@ -1,7 +1,7 @@
 {
   "name": "Mi Nevera",
   "short_name": "Nevera",
-  "description": "Inventario del refrigerador de casa",
+  "description": "Qué hay en casa, menú semanal y ahorro en el súper",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#ffe7cc",

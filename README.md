@@ -8,8 +8,10 @@ Inventario del refrigerador de casa. Al escanear el QR de la puerta se abre el *
 2. Pulsa **Registrar** y anota cada producto: cantidad, mínimo y caducidad.
 3. La pantalla **Inventario** muestra primero qué hay, qué está bajo y qué caduca.
 4. **Compras** arma la lista de lo que hay que reponer.
-5. **Pregúntame** abre a Jarvis: cocina, nevera o lo que se te ocurra.
-6. En **QR**, imprime el código y pégalo en la nevera.
+5. **Menú** arma la semana con presupuesto, personas y gustos. Usa primero lo que hay y lo que caduca, y pasa lo que falta a **Compras**.
+6. **Precios** guarda lo que pagan en Walmart, Bodega Aurrerá, Soriana o el mercado, y dice en qué tienda conviene la lista.
+7. **Pregúntame** abre a Jarvis: cocina, nevera o lo que se te ocurra.
+8. En **Hogar → QR**, imprime el código y pégalo en la nevera.
 
 ## Publicar
 
@@ -22,4 +24,18 @@ Si la nube no está disponible, la app guarda una copia en el teléfono.
 
 Para **cuentas, hogares e invitaciones** (plan Free de Supabase, $0) sigue [supabase/SETUP.md](supabase/SETUP.md). Cuando existan `SUPABASE_URL` y `SUPABASE_ANON_KEY` en Netlify, cada familia entra con correo o Google y ya no se usa el inventario público.
 
-Jarvis usa Gemini u otro modelo definido en Netlify (`GEMINI_API_KEY`). Las claves no van en el repo.
+Para **menú y precios compartidos**, corre también [supabase/patch-menu-precios.sql](supabase/patch-menu-precios.sql).
+
+### Vercel
+
+`vercel.json` publica `public` y las funciones de `api/`, que reutilizan las de `netlify/functions`. En Vercel agrega `GEMINI_API_KEY` y en Supabase agrega el dominio de Vercel a **Redirect URLs**.
+
+### Precios
+
+El presupuesto empieza con estimados generales (`public/js/recetas.js`) y los reemplaza por los precios de la familia. El comparador nunca usa estimados.
+
+### Pruebas
+
+`npm test`
+
+Jarvis solo responde a cuentas con sesión. Usa Gemini u otro modelo definido en Netlify (`GEMINI_API_KEY`). Las claves no van en el repo.

@@ -14,6 +14,7 @@ No se paga nada. Un proyecto alcanza para pruebas de la familia.
 1. En el menú: **SQL Editor** → **New query**.
 2. Copia todo `supabase/schema.sql` de este repo.
 3. **Run**. Debe terminar sin error.
+4. Repite con `supabase/patch-menu-precios.sql` (menú, precios y límite de Jarvis).
 
 ## 3. Claves públicas (no la service_role)
 
@@ -34,7 +35,7 @@ Luego **Deploys → Trigger deploy**. Es gratis.
 
 1. **Authentication** → **URL Configuration**.
 2. **Site URL:** `https://mi-nevera.netlify.app`
-3. **Redirect URLs:** `https://mi-nevera.netlify.app/**`
+3. **Redirect URLs:** `https://mi-nevera.netlify.app/**` y el dominio de Vercel, también con `/**`
 
 El correo de prueba de Supabase deja mandar pocos enlaces por hora. Si se atasca, espera o usa Google.
 

@@ -7,8 +7,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Mi Nevera" />
-    <meta name="description" content="Inventario del refrigerador de casa: qué hay, qué falta y qué comprar." />
-    <title>Mi Nevera — Inventario de casa</title>
+    <meta name="description" content="Qué hay en casa, qué cocinar esta semana y en qué tienda conviene comprar." />
+    <title>Mi Nevera — Menú, compras y ahorro</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" type="image/svg+xml" href="./icons/fridge.svg" />
     <link rel="apple-touch-icon" href="./icons/fridge.svg" />
@@ -94,8 +94,65 @@
           </select>
           <button type="submit" class="btn primary">Agregar</button>
         </form>
+        <button type="button" class="btn ghost wide" id="comparePrices">¿En qué tienda conviene?</button>
         <div class="suggest" id="shopSuggest"></div>
         <div class="list" id="shopList"></div>
+      </section>
+
+      <section class="view" id="view-menu" data-view="menu">
+        <div class="panel-intro">
+          <h2>Menú de la semana</h2>
+          <p>Usa primero lo que ya hay y lo que está por caducar.</p>
+        </div>
+        <div id="menuNotice"></div>
+        <details class="plan-box" id="planBox" open>
+          <summary>Presupuesto y gustos</summary>
+          <form class="form" id="planForm">
+            <div class="grid-3">
+              <label>
+                Presupuesto
+                <input id="planBudget" type="number" min="0" step="any" inputmode="decimal" placeholder="$ 800" />
+              </label>
+              <label>
+                Personas
+                <input id="planPeople" type="number" min="1" max="20" step="1" inputmode="numeric" required />
+              </label>
+              <label>
+                Días
+                <select id="planDays">
+                  <option value="1">1</option>
+                  <option value="3">3</option>
+                  <option value="5">5</option>
+                  <option value="7">7</option>
+                </select>
+              </label>
+            </div>
+            <fieldset class="slot-pick">
+              <legend>¿Qué planeamos?</legend>
+              <label><input type="checkbox" data-plan-slot value="d" /> Desayuno</label>
+              <label><input type="checkbox" data-plan-slot value="c" /> Comida</label>
+              <label><input type="checkbox" data-plan-slot value="n" /> Cena</label>
+            </fieldset>
+            <label>
+              No incluir
+              <input id="planAvoid" maxlength="160" placeholder="Ej. champiñones, cerdo, lácteos" aria-describedby="avoidHint" />
+            </label>
+            <p class="hint" id="avoidHint">Separa con comas. Si es por alergia, revisa también las etiquetas.</p>
+            <label class="check-line"><input id="planVeg" type="checkbox" /> Sin carne ni pescado</label>
+            <button type="submit" class="btn primary" id="planBtn">Armar menú</button>
+          </form>
+        </details>
+        <div id="menuBody"></div>
+      </section>
+
+      <section class="view" id="view-precios" data-view="precios">
+        <div class="panel-intro">
+          <h2>Precios y ahorro</h2>
+          <p>Anota lo que ves o pagas en cada tienda. Con eso se compara tu lista de compras.</p>
+        </div>
+        <div id="priceNotice"></div>
+        <button type="button" class="btn primary wide" id="addPriceBtn">Anotar un precio</button>
+        <div id="priceBody"></div>
       </section>
 
       <section class="view" id="view-registrar" data-view="registrar">
@@ -182,6 +239,7 @@
           <p>Una nevera para toda la familia. Entras con correo o Google, invitas, y todos ven lo mismo.</p>
         </div>
         <div id="hogarBody"></div>
+        <button type="button" class="btn ghost wide" id="openQrBtn">QR y NFC de la puerta</button>
       </section>
 
       <section class="view" id="view-hay" data-view="hay">
@@ -249,17 +307,20 @@
 
     <nav class="dock" aria-label="Navegación">
       <button class="dock-btn is-active" data-go="inventario">
-        <span>Inventario</span>
+        <span>Casa</span>
+      </button>
+      <button class="dock-btn" data-go="menu">
+        <span>Menú</span>
+      </button>
+      <button class="dock-btn dock-plus" data-go="registrar">
+        <span>Registrar</span>
       </button>
       <button class="dock-btn" data-go="compras">
         <span>Compras</span>
         <i id="shopBadge" hidden>0</i>
       </button>
-      <button class="dock-btn dock-plus" data-go="registrar">
-        <span>Registrar</span>
-      </button>
-      <button class="dock-btn" data-go="qr">
-        <span>QR</span>
+      <button class="dock-btn" data-go="precios">
+        <span>Precios</span>
       </button>
     </nav>
 
@@ -293,6 +354,7 @@
           <button type="submit" class="btn primary" id="emailBtn">Enviarme el enlace</button>
         </form>
         <button type="button" class="btn ghost" id="googleBtn">Continuar con Google</button>
+        <button type="button" class="btn link" id="localBtn">Usar sin cuenta, solo en este teléfono</button>
         <p class="hint" id="authHint"></p>
       </div>
     </div>
@@ -321,8 +383,47 @@
       </div>
     </div>
 
+    <dialog class="price-sheet" id="priceSheet" aria-labelledby="priceTitle">
+      <form class="form" id="priceForm">
+        <h2 id="priceTitle">Anotar precio</h2>
+        <label>
+          Producto
+          <input id="priceName" required maxlength="80" placeholder="Ej. Leche Lala entera" />
+        </label>
+        <div class="grid-2">
+          <label>
+            Tienda
+            <select id="priceStore"></select>
+          </label>
+          <label>
+            Precio
+            <input id="priceValue" type="number" min="0.01" step="any" inputmode="decimal" required placeholder="$" />
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>
+            Contenido
+            <input id="priceSize" type="number" min="0.01" step="any" inputmode="decimal" required />
+          </label>
+          <label>
+            Unidad
+            <select id="priceUnit"></select>
+          </label>
+        </div>
+        <p class="hint">Usa el mismo nombre en cada tienda para poder comparar.</p>
+        <label>
+          Fecha
+          <input id="priceDate" type="date" />
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn primary">Guardar precio</button>
+          <button type="button" class="btn ghost" id="priceCancel">Cancelar</button>
+        </div>
+      </form>
+    </dialog>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script src="./js/app.js?v=27" type="module"></script>
+    <script src="./js/app.js" type="module"></script>
   </body>
 </html>

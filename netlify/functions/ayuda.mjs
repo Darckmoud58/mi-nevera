@@ -1,25 +1,13 @@
+import { suggestRecipes } from "../../public/js/cocina.js";
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../public/js/config.js";
+
 const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
   "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
 };
 
-const RECIPES = [
-  { id: "huevos-mexicana", name: "Huevos a la mexicana", time: "15 min", need: ["huevo", "jitomate", "cebolla"], how: "Sofríe jitomate y cebolla, tira los huevos." },
-  { id: "quesadillas", name: "Quesadillas", time: "10 min", need: ["tortillas", "queso"], how: "Queso al comal. Si hay pollo o champiñón, súmale." },
-  { id: "enchiladas", name: "Enchiladas simples", time: "25 min", need: ["tortillas", "salsa", "crema", "queso"], how: "Tortilla, salsa, un toque de crema y queso." },
-  { id: "pasta-ajo", name: "Pasta al ajo", time: "20 min", need: ["pasta", "ajo", "aceite"], how: "Agua, pasta, ajo en aceite. Queso o crema al final si hay." },
-  { id: "sopa-tortilla", name: "Sopa de tortilla", time: "25 min", need: ["tortillas", "jitomate", "crema"], how: "Caldo de jitomate, tiritas de tortilla y crema." },
-  { id: "licuado", name: "Licuado rápido", time: "5 min", need: ["leche", "plátano"], how: "Leche, plátano, un hielo si hay." },
-  { id: "sandwich", name: "Sándwich de la casa", time: "8 min", need: ["pan", "queso"], how: "Pan, queso y lo que haya: jamón, jitomate o un huevo." },
-  { id: "huevos-estrellados", name: "Huevos estrellados", time: "10 min", need: ["huevo", "aceite"], how: "Sartén, huevo, sal. Con tortillas o pan ya es desayuno." },
-  { id: "frijoles-queso", name: "Frijoles con queso", time: "15 min", need: ["frijoles", "queso"], how: "Calienta frijoles, queso encima, tortillas." },
-  { id: "hotcakes", name: "Hotcakes simples", time: "20 min", need: ["huevo", "leche", "harina"], how: "Huevo, leche, harina, sartén." },
-];
-
 function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(new Date());
 }
 
 function daysUntil(dateStr) {
@@ -60,27 +48,6 @@ function snapshot(items) {
 
 function usable(items) {
   return items.filter((i) => i.hay && i.estado !== "caduco");
-}
-
-function matchNeed(items, need) {
-  const n = fold(need);
-  return usable(items).find((i) => {
-    const name = fold(i.nombre);
-    return name.includes(n) || n.includes(name.split(" ")[0]);
-  });
-}
-
-function scoreRecipes(items) {
-  return RECIPES.map((recipe) => {
-    const have = [];
-    const missing = [];
-    for (const need of recipe.need) {
-      const hit = matchNeed(items, need);
-      if (hit) have.push(hit.nombre);
-      else missing.push(need.charAt(0).toUpperCase() + need.slice(1));
-    }
-    return { id: recipe.id, name: recipe.name, time: recipe.time, how: recipe.how, have, missing, missingCount: missing.length, need: recipe.need };
-  }).sort((a, b) => a.missingCount - b.missingCount || a.need.length - b.need.length);
 }
 
 function wantsRecipes(q) {
@@ -385,8 +352,38 @@ Inventario:
 ${JSON.stringify(items).slice(0, 7000)}`;
 }
 
+/** Quién pregunta. Sin sesión válida no se gasta la cuota de IA. */
+async function whoAsks(req) {
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return null;
+  const url = process.env.SUPABASE_URL || SUPABASE_URL;
+  const apikey = process.env.SUPABASE_ANON_KEY || SUPABASE_ANON_KEY;
+  const res = await fetch(`${url}/auth/v1/user`, { headers: { apikey, Authorization: `Bearer ${token}` } });
+  if (!res.ok) return null;
+  const user = await res.json();
+  return user?.id ? { id: user.id, token, url, apikey } : null;
+}
+
+const recent = new Map();
+
+/** Límite corto en memoria y límite diario en la base (patch-menu-precios.sql). */
+async function withinLimit(user) {
+  const now = Date.now();
+  const hits = (recent.get(user.id) || []).filter((t) => now - t < 600000);
+  if (hits.length >= 20) return false;
+  recent.set(user.id, [...hits, now]);
+  if (recent.size > 5000) recent.clear();
+  const res = await fetch(`${user.url}/rest/v1/rpc/use_ai_quota`, {
+    method: "POST",
+    headers: { apikey: user.apikey, Authorization: `Bearer ${user.token}`, "Content-Type": "application/json" },
+    body: "{}",
+  }).catch(() => null);
+  // Mientras la función no exista en Supabase, queda el límite corto.
+  if (!res?.ok) return true;
+  return (await res.json()) !== false;
+}
+
 export default async (req) => {
-  if (req.method === "OPTIONS") return new Response("", { headers: cors });
   if (req.method === "GET") {
     return new Response(
       JSON.stringify({
@@ -398,10 +395,6 @@ export default async (req) => {
             process.env.GEMINI_API_KEY ||
             process.env.OPENROUTER_API_KEY
         ),
-        gateway: Boolean(process.env.NETLIFY_AI_GATEWAY_KEY && process.env.NETLIFY_AI_GATEWAY_BASE_URL),
-        openai: Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_BASE_URL),
-        groq: Boolean(process.env.GROQ_API_KEY),
-        gemini: Boolean(process.env.GEMINI_API_KEY),
       }),
       { headers: cors }
     );
@@ -411,12 +404,19 @@ export default async (req) => {
   }
 
   try {
+    const user = await whoAsks(req);
+    if (!user) {
+      return new Response(JSON.stringify({ error: "Entra a tu cuenta para platicar con Jarvis." }), { status: 401, headers: cors });
+    }
+    if (!(await withinLimit(user))) {
+      return new Response(JSON.stringify({ error: "Ya fueron muchas preguntas por ahora. Intenta más tarde." }), { status: 429, headers: cors });
+    }
     const body = await req.json();
     const question = String(body.question || "").trim().slice(0, 1200);
     if (!question) {
       return new Response(JSON.stringify({ error: "Falta la pregunta" }), { status: 400, headers: cors });
     }
-    const items = snapshot(body.items);
+    const items = snapshot(Array.isArray(body.items) ? body.items : []);
     const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
     const messages = [
       { role: "system", content: systemPrompt(items) },
@@ -433,18 +433,20 @@ export default async (req) => {
       const parsed = parseAi(await askModel(messages));
       let recipes = parsed.recipes;
       if (!recipes.length && wantsRecipes(fold(question))) {
-        recipes = scoreRecipes(items).slice(0, 3);
+        recipes = suggestRecipes(body.items);
       }
       return new Response(JSON.stringify({ reply: parsed.reply, source: "ia", recipes }), { headers: cors });
     } catch {
       const fridge = localFridge(question, items);
-      const reply = fridge
-        ? `${fridge} (Se me trabó el modelo un segundo; pregúntame otra vez si quieres más detalle.)`
-        : "Se me trabó la IA un segundo. Pregúntame otra vez, de la nevera o de lo que se te ocurra.";
-      return new Response(JSON.stringify({ reply, source: "casa", recipes: [] }), { headers: cors });
+      const recipes = wantsRecipes(fold(question)) ? suggestRecipes(Array.isArray(body.items) ? body.items : []) : [];
+      const reply = recipes.length
+        ? "Con lo que hay en casa, esto es lo más cercano:"
+        : fridge || "Ahora no tengo conexión con la IA. Puedo ayudar con recetas, qué hay en casa y qué caduca.";
+      return new Response(JSON.stringify({ reply, source: "casa", recipes }), { headers: cors });
     }
   } catch (error) {
-    return new Response(JSON.stringify({ error: "No pude responder", detail: String(error) }), {
+    console.error("ayuda", error);
+    return new Response(JSON.stringify({ error: "No pude responder" }), {
       status: 500,
       headers: cors,
     });

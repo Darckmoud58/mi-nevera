@@ -1,4 +1,6 @@
+import { mergeDuplicateItems, normalizeItem } from "./catalogo.js";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "./config.js";
+import { clone, mergeById, mergeKitchen, normalizeKitchen } from "./unir.js";
 
 let createClient = null;
 
@@ -161,6 +163,8 @@ export async function signOut() {
   household = null;
   members = [];
   role = "";
+  inventoryDoc.reset();
+  kitchenDoc.reset();
   if (client) await client.auth.signOut();
   session = null;
 }
@@ -286,25 +290,101 @@ export async function createInvite(inviteRole = "adult") {
   return url.toString();
 }
 
-export async function loadInventory() {
-  if (!client || !household) return null;
-  const { data, error } = await client.from("inventories").select("items").eq("household_id", household.id).single();
-  if (error) throw error;
-  return Array.isArray(data?.items) ? data.items : [];
+/**
+ * Documento compartido por la familia. Antes cada guardado reemplazaba todo y el último
+ * teléfono borraba lo del otro. Ahora solo escribe si nadie guardó antes; si alguien
+ * guardó, une los dos cambios y reintenta.
+ */
+function sharedDoc({ table, column, normalize, merge }) {
+  let base = null;
+  let stamp = null;
+  let owner = null;
+
+  async function fetchRow() {
+    const { data, error } = await client
+      .from(table)
+      .select(`${column}, updated_at`)
+      .eq("household_id", household.id)
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+
+  return {
+    reset() {
+      base = null;
+      stamp = null;
+      owner = null;
+    },
+    base: () => clone(base),
+    async load() {
+      if (!client || !household) return null;
+      const row = await fetchRow();
+      base = normalize(row ? row[column] : null);
+      stamp = row?.updated_at || null;
+      owner = household.id;
+      return clone(base);
+    },
+    async save(value, from) {
+      if (!client || !household) throw new Error("Sin hogar");
+      if (!canEdit()) throw new Error("Solo puedes consultar");
+      let mine = clone(value);
+      let known = owner === household.id ? base : null;
+      if (from) known = normalize(from);
+      if (owner !== household.id || from) {
+        const row = await fetchRow();
+        const theirs = normalize(row ? row[column] : null);
+        mine = merge(known, mine, theirs);
+        base = theirs;
+        stamp = row?.updated_at || null;
+        owner = household.id;
+      }
+      for (let turn = 0; turn < 5; turn += 1) {
+        const next = { [column]: mine, updated_at: new Date().toISOString(), updated_by: session?.user?.id || null };
+        const query = stamp
+          ? client.from(table).update(next).eq("household_id", household.id).eq("updated_at", stamp)
+          : client.from(table).insert({ ...next, household_id: household.id });
+        const { data, error } = await query.select("updated_at");
+        // 23505: otro teléfono creó la fila primero.
+        if (error && error.code !== "23505") throw error;
+        if (!error && data?.length) {
+          base = clone(mine);
+          stamp = data[0].updated_at;
+          return clone(mine);
+        }
+        const row = await fetchRow();
+        const theirs = normalize(row ? row[column] : null);
+        mine = merge(base, mine, theirs);
+        base = theirs;
+        stamp = row?.updated_at || null;
+      }
+      throw new Error("Hay muchos cambios a la vez. Intenta de nuevo.");
+    },
+  };
 }
 
-export async function saveInventory(items) {
-  if (!client || !household) throw new Error("Sin hogar");
-  if (!canEdit()) throw new Error("Solo puedes consultar");
-  const { error } = await client
-    .from("inventories")
-    .update({
-      items,
-      updated_at: new Date().toISOString(),
-      updated_by: session?.user?.id || null,
-    })
-    .eq("household_id", household.id);
-  if (error) throw error;
+const inventoryDoc = sharedDoc({
+  table: "inventories",
+  column: "items",
+  normalize: (items) => mergeDuplicateItems((Array.isArray(items) ? items : []).map(normalizeItem)),
+  merge: (base, mine, theirs) => mergeDuplicateItems(mergeById(base, mine, theirs)),
+});
+
+const kitchenDoc = sharedDoc({ table: "kitchens", column: "data", normalize: normalizeKitchen, merge: mergeKitchen });
+
+export const loadInventory = () => inventoryDoc.load();
+export const saveInventory = (items, from) => inventoryDoc.save(items, from);
+export const loadKitchen = () => kitchenDoc.load();
+export const saveKitchen = (data, from) => kitchenDoc.save(data, from);
+
+/** La base aún no tiene la tabla del menú (falta correr patch-menu-precios.sql). */
+export const isMissingTable = (error) => ["PGRST205", "42P01"].includes(error?.code) || /schema cache|does not exist/i.test(String(error?.message || ""));
+
+export async function getAccessToken() {
+  if (!client) return "";
+  const { data } = await client.auth.getSession();
+  session = data.session || null;
+  return session?.access_token || "";
 }
 
 export function userLabel() {
