@@ -1,3 +1,5 @@
+import { safeId } from "./catalogo.js";
+
 /** Une cambios de dos teléfonos sobre la misma base, elemento por elemento. */
 const stable = (v) => {
   if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
@@ -32,11 +34,13 @@ export function mergeById(base, mine, theirs) {
 
 export const EMPTY_KITCHEN = { meals: [], prices: [], settings: {} };
 
+const rows = (list) => (Array.isArray(list) ? list : []).filter((x) => x && typeof x === "object").map((x) => ({ ...x, id: safeId(x.id) }));
+
 export function normalizeKitchen(data) {
   const d = data && typeof data === "object" ? data : {};
   return {
-    meals: Array.isArray(d.meals) ? d.meals : [],
-    prices: Array.isArray(d.prices) ? d.prices : [],
+    meals: rows(d.meals),
+    prices: rows(d.prices),
     settings: d.settings && typeof d.settings === "object" ? d.settings : {},
   };
 }

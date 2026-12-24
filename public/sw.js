@@ -1,5 +1,5 @@
-const CACHE = "mi-nevera-v28";
-const ASSETS = ["./", "./index.html", "./css/styles.css", "./js/app.js", "./js/cloud.js", "./js/config.js", "./js/catalogo.js", "./js/cocina.js", "./js/recetas.js", "./js/menu.js", "./js/chat.js", "./js/unir.js", "./js/tarjetas.js", "./manifest.json", "./icons/fridge.svg"];
+const CACHE = "mi-nevera-v29";
+const ASSETS = ["./", "./index.html", "./css/styles.css", "./js/app.js", "./js/cloud.js", "./js/config.js", "./js/catalogo.js", "./js/cocina.js", "./js/recetas.js", "./js/menu.js", "./js/chat.js", "./js/unir.js", "./js/tarjetas.js", "./vendor/supabase.js", "./manifest.json", "./icons/fridge.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));

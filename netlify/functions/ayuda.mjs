@@ -358,7 +358,7 @@ async function whoAsks(req) {
   if (!token) return null;
   const url = process.env.SUPABASE_URL || SUPABASE_URL;
   const apikey = process.env.SUPABASE_ANON_KEY || SUPABASE_ANON_KEY;
-  const res = await fetch(`${url}/auth/v1/user`, { headers: { apikey, Authorization: `Bearer ${token}` } });
+  const res = await fetch(`${url}/auth/v1/user`, { headers: { apikey, Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) return null;
   const user = await res.json();
   return user?.id ? { id: user.id, token, url, apikey } : null;
@@ -377,6 +377,7 @@ async function withinLimit(user) {
     method: "POST",
     headers: { apikey: user.apikey, Authorization: `Bearer ${user.token}`, "Content-Type": "application/json" },
     body: "{}",
+    signal: AbortSignal.timeout(8000),
   }).catch(() => null);
   // Mientras la función no exista en Supabase, queda el límite corto.
   if (!res?.ok) return true;
@@ -403,8 +404,14 @@ export default async (req) => {
     return new Response(JSON.stringify({ error: "Método no permitido" }), { status: 405, headers: cors });
   }
 
+  if (Number(req.headers.get("content-length")) > 300000) {
+    return new Response(JSON.stringify({ error: "La consulta es demasiado grande." }), { status: 413, headers: cors });
+  }
   try {
-    const user = await whoAsks(req);
+    const user = await whoAsks(req).catch(() => undefined);
+    if (user === undefined) {
+      return new Response(JSON.stringify({ error: "El servidor de cuentas no responde. Intenta más tarde." }), { status: 503, headers: cors });
+    }
     if (!user) {
       return new Response(JSON.stringify({ error: "Entra a tu cuenta para platicar con Jarvis." }), { status: 401, headers: cors });
     }

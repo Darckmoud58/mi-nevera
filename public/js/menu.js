@@ -61,6 +61,13 @@ function writeLocal() {
   }
 }
 
+/** Al salir de la cuenta, borra de este teléfono el menú y los precios del hogar. */
+export function forgetKitchen() {
+  if (readLocal().house) localStorage.removeItem(KEY);
+  kitchen = clone(EMPTY_KITCHEN);
+  pendingBase = null;
+}
+
 export async function loadKitchenData() {
   const local = readLocal();
   const house = ctx.house();
@@ -121,7 +128,7 @@ const active = () => kitchen.meals.filter((m) => !m.cooked && m.day >= todayISO(
 
 function sqlNotice() {
   return needsSql
-    ? `<p class="notice">El menú y los precios se guardan solo en este teléfono. Para compartirlos con la familia falta correr <strong>patch-menu-precios.sql</strong> en Supabase.</p>`
+    ? `<p class="notice">El menú y los precios se guardan solo en este teléfono. Para compartirlos con la familia falta correr <strong>instalar.sql</strong> en Supabase.</p>`
     : "";
 }
 
@@ -198,7 +205,7 @@ function mealCard(meal, stock) {
     .join("");
   const slot = SLOTS.find((s) => s.id === meal.slot)?.name || "";
   return `<article class="meal">
-    <p class="meal-slot">${slot} · ${recipe.minutes} min · ${plural(meal.people, "persona", "personas")}</p>
+    <p class="meal-slot">${slot} · ${recipe.minutes} min · ${plural(Number(meal.people) || BASE_PEOPLE, "persona", "personas")}</p>
     <h4>${escapeHtml(recipe.name)}</h4>
     <p class="meal-have">${lacks.size ? `Falta: ${escapeHtml([...lacks].map((id) => INGREDIENTS[id].label).join(", "))}` : "Ya tienen todo"}</p>
     <details><summary>Ver receta</summary><ul class="meal-needs">${amounts}</ul><ol>${recipe.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol></details>

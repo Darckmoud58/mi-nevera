@@ -12,9 +12,8 @@ No se paga nada. Un proyecto alcanza para pruebas de la familia.
 ## 2. Pegar el SQL
 
 1. En el menú: **SQL Editor** → **New query**.
-2. Copia todo `supabase/schema.sql` de este repo.
+2. Copia todo `supabase/instalar.sql` de este repo. Sirve para instalar y para actualizar.
 3. **Run**. Debe terminar sin error.
-4. Repite con `supabase/patch-menu-precios.sql` (menú, precios y límite de Jarvis).
 
 ## 3. Claves públicas (no la service_role)
 
@@ -53,4 +52,4 @@ El correo de prueba de Supabase deja mandar pocos enlaces por hora. Si se atasca
 3. **Invitar a la familia** copia un enlace de 7 días.
 4. La otra persona abre el enlace, entra, y ya ve la nevera.
 
-Si el proyecto Free se duerme a los 7 días sin uso, enciéndelo otra vez en el panel de Supabase. Los datos no se borran.
+Si el proyecto Free se duerme a los 7 días sin uso, enciéndelo con **Resume project** en el panel de Supabase. Se puede hasta 1 año después de la pausa.

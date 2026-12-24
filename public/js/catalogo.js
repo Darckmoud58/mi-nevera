@@ -454,8 +454,8 @@ export function formatQty(n) {
 }
 
 export function formatDate(iso) {
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y}`;
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  return parts ? `${parts[3]}/${parts[2]}/${parts[1]}` : "";
 }
 
 export function parseQtyToken(token) {
@@ -515,12 +515,20 @@ export function plannedBuy(item) {
   return 1;
 }
 
+/** El identificador va dentro del HTML: solo letras, números y guiones, para que nadie inyecte código. */
+export function safeId(id) {
+  return String(id ?? "").replace(/[^\w-]/g, "").slice(0, 64) || "sin-id";
+}
+
 export function normalizeItem(item) {
   const tracking = trackingOf(item);
   const qty = tracking === "hay" ? (Number(item.qty) > 0 ? 1 : 0) : Number(item.qty || 0);
   const zone = zoneOf(item);
   return {
     ...item,
+    id: safeId(item.id),
+    name: String(item.name || "Producto").slice(0, 80),
+    expiry: /^\d{4}-\d{2}-\d{2}$/.test(item.expiry || "") ? item.expiry : "",
     tracking,
     qty,
     zone,

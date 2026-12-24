@@ -14,7 +14,13 @@ import {
   joinWithToken,
   loadHousehold,
   loadInventory,
-  peekInvite,
+  pendingInvite,
+  usePendingInvite,
+  rememberInvite,
+  removeMember,
+  myId,
+  authStatus,
+  SERVER_DOWN,
   renameHousehold,
   saveConfig,
   saveInventory,
@@ -60,6 +66,7 @@ import { bindChat } from "./chat.js";
 import { convertQty } from "./cocina.js";
 import {
   bindMenu,
+  forgetKitchen,
   loadKitchenData,
   openPrice,
   refreshPlanForm,
@@ -606,7 +613,7 @@ function renderHogar() {
     box.innerHTML = `<div class="empty"><h3>Solo en este teléfono</h3><p>Entra con tu correo o Google para compartir la nevera, el menú y los precios con la familia.</p><button type="button" class="btn primary" id="enterBtn">Entrar</button></div>`;
     $("enterBtn").addEventListener("click", () => {
       setLocalOnly(false);
-      showGate("authGate", true);
+      bootCloud();
     });
     return;
   }
@@ -618,7 +625,11 @@ function renderHogar() {
   const people = getMembers()
     .map(
       (m) =>
-        `<li><strong>${escapeHtml(m.display_name || "Familiar")}</strong> · ${roleLabel(m.role)}</li>`
+        `<li><strong>${escapeHtml(m.display_name || "Familiar")}</strong> · ${roleLabel(m.role)}${
+          getRole() === "owner" && m.user_id !== myId()
+            ? ` <button type="button" class="tiny danger" data-remove-member="${escapeHtml(m.user_id)}" data-name="${escapeHtml(m.display_name || "esta persona")}">Quitar</button>`
+            : ""
+        }</li>`
     )
     .join("");
   const ownerBits =
@@ -647,6 +658,7 @@ function renderHogar() {
   $("inviteAdult")?.addEventListener("click", () => onInvite("adult"));
   $("inviteGuest")?.addEventListener("click", () => onInvite("guest"));
   $("signOutBtn")?.addEventListener("click", onSignOut);
+  box.querySelector(".hogar-list")?.addEventListener("click", onRemoveMember);
 }
 
 async function onSetup(event) {
@@ -693,11 +705,24 @@ async function onInvite(inviteRole) {
 }
 
 async function onSignOut() {
+  if (state.pendingBase && !confirm("Hay cambios sin subir en este teléfono. Si sales, se pierden. ¿Salir?")) return;
   await signOut();
-  state.houseReady = false;
-  state.cloud = false;
-  state.items = [];
+  // En un teléfono prestado no deben quedar los datos de la casa.
+  forgetHouse();
+  render();
   await bootCloud();
+}
+
+async function onRemoveMember(event) {
+  const btn = event.target.closest("[data-remove-member]");
+  if (!btn || !confirm(`¿Quitar a ${btn.dataset.name} del hogar? Ya no podrá ver ni editar.`)) return;
+  try {
+    await removeMember(btn.dataset.removeMember);
+    toast("Ya no tiene acceso");
+    renderHogar();
+  } catch (error) {
+    toast(explainError(error));
+  }
 }
 
 function showGate(id, on) {
@@ -710,12 +735,38 @@ function showGate(id, on) {
   document.body.classList.toggle("gated", blocked);
 }
 
+const arrival = new URL(location.href);
+const arrivalHash = new URLSearchParams(arrival.hash.slice(1));
+
 /** Se abrió desde el enlace del correo, Google o una invitación. */
 function hasAuthReturn() {
-  return /access_token=|[?&](code|invitar)=/.test(authReturn);
+  return Boolean(pendingInvite() || arrivalHash.get("access_token") || arrival.searchParams.get("code") || arrivalError());
 }
 
-const authReturn = location.href;
+/** Google y el correo devuelven el motivo en la dirección; antes se perdía sin avisar. */
+function arrivalError() {
+  const get = (k) => arrivalHash.get(k) || arrival.searchParams.get(k) || "";
+  return [get("error_description") || get("error"), get("error_code") || get("error")].filter(Boolean).join(" ").trim();
+}
+
+/** Datos de una cuenta que ya no está en este teléfono. */
+function forgetHouse() {
+  if (readLocal().house) localStorage.removeItem(STORAGE_KEY);
+  forgetKitchen();
+  state.items = [];
+  state.houseReady = false;
+  state.cloud = false;
+  state.pendingBase = null;
+}
+
+/** Revisa el servidor antes de que alguien toque un botón que no va a funcionar. */
+async function checkServer() {
+  const hint = $("authHint");
+  const status = await authStatus();
+  $("googleBtn").hidden = status.up && !status.google;
+  if (!status.up) hint.textContent = SERVER_DOWN;
+  else if (hint.textContent === SERVER_DOWN) hint.textContent = "";
+}
 
 function setLocalOnly(on) {
   state.localOnly = on;
@@ -745,43 +796,41 @@ async function bootCloud() {
     return;
   }
   try {
-    const { configured, session } = await initCloud();
+    const { configured, session, offline } = await initCloud();
     if (!configured) {
-      showGate("authGate", false);
-      showGate("houseGate", false);
-      state.houseReady = false;
-      await load();
-      await loadKitchenData();
-      render();
-      applyDeepLink();
-      renderHogar();
+      await startLocal();
       return;
     }
 
-    if (!session) {
+    if (!session && !offline) {
       rememberDoor(readDoorFromUrl() || takeRememberedDoor());
       showGate("houseGate", false);
       showGate("authGate", true);
+      const problem = arrivalError();
+      if (problem) $("authHint").textContent = explainError(problem);
+      else if (pendingInvite()) $("authHint").textContent = "Entra con tu cuenta para unirte al hogar que te invitó.";
       renderHogar();
+      checkServer();
       return;
     }
 
+    const problem = await usePendingInvite();
     const house = await loadHousehold();
+    if (problem) toast(problem);
     if (!house) {
-      if (peekInvite()) {
-        toast(explainError("Invitación inválida o caducada"));
-      }
+      if (offline) throw new Error(SERVER_DOWN);
+      forgetHouse();
       showGate("authGate", false);
       showGate("houseGate", true);
       renderHogar();
       return;
     }
-    showGate("authGate", false);
-    showGate("houseGate", false);
     state.houseReady = true;
     setLocalOnly(false);
     await load();
     await loadKitchenData();
+    showGate("authGate", false);
+    showGate("houseGate", false);
     refreshPlanForm();
     render();
     applyDeepLink();
@@ -789,9 +838,7 @@ async function bootCloud() {
   } catch (error) {
     showGate("houseGate", false);
     showGate("authGate", true);
-    const hint = $("authHint");
-    if (hint) hint.textContent = explainError(error);
-    toast(explainError(error));
+    $("authHint").textContent = explainError(error);
   }
 }
 
@@ -1384,10 +1431,10 @@ function bind() {
   $("emailForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     $("emailBtn").disabled = true;
-    $("authHint").textContent = "Revisa el correo. El enlace llega en un minuto.";
+    $("authHint").textContent = "Mandando el enlace…";
     try {
       await signInEmail($("emailInput").value);
-      toast("Te mandé el enlace");
+      $("authHint").textContent = "Listo. Revisa tu correo, también en no deseados, y abre el enlace en este teléfono.";
     } catch (error) {
       $("authHint").textContent = explainError(error);
     } finally {
@@ -1395,10 +1442,15 @@ function bind() {
     }
   });
   $("googleBtn").addEventListener("click", async () => {
+    const btn = $("googleBtn");
+    btn.disabled = true;
+    $("authHint").textContent = "Abriendo Google…";
     try {
       await signInGoogle();
     } catch (error) {
       $("authHint").textContent = explainError(error);
+    } finally {
+      btn.disabled = false;
     }
   });
   $("houseForm").addEventListener("submit", async (event) => {
@@ -1451,6 +1503,7 @@ async function init() {
   } catch {
     state.ideaIndex = 0;
   }
+  rememberInvite();
   rememberDoor(readDoorFromUrl());
   bind();
   render();

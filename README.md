@@ -24,7 +24,7 @@ Si la nube no está disponible, la app guarda una copia en el teléfono.
 
 Para **cuentas, hogares e invitaciones** (plan Free de Supabase, $0) sigue [supabase/SETUP.md](supabase/SETUP.md). Cuando existan `SUPABASE_URL` y `SUPABASE_ANON_KEY` en Netlify, cada familia entra con correo o Google y ya no se usa el inventario público.
 
-Para **menú y precios compartidos**, corre también [supabase/patch-menu-precios.sql](supabase/patch-menu-precios.sql).
+Para instalar o actualizar la base, corre [supabase/instalar.sql](supabase/instalar.sql): trae todo y no borra datos.
 
 ### Vercel
 
