@@ -1865,3 +1865,8 @@ body.readonly #addPriceBtn {
   color: var(--ink);
   font: inherit;
 }
+
+.gate-logo {
+  display: block;
+  margin-bottom: 12px;
+}
