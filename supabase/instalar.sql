@@ -440,4 +440,12 @@ revoke all on function public.is_member(uuid), public.member_role(uuid), public.
 grant execute on function public.is_member(uuid), public.member_role(uuid), public.create_invite(uuid, text),
   public.accept_invite(text), public.create_household(text), public.use_ai_quota() to authenticated;
 
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    revoke all on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end;
+$$;
+
 notify pgrst, 'reload schema';

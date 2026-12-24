@@ -594,7 +594,7 @@ function roleLabel(value) {
 function renderHogar() {
   const box = $("hogarBody");
   if (!box) return;
-  if (!isConfigured()) {
+  if (!hasCloud() && !isConfigured()) {
     box.innerHTML = `<form class="form hogar-form" id="setupForm">
       <p>Crea un proyecto Free en <a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">supabase.com</a>, corre el SQL de la carpeta supabase y pega aquí las dos claves públicas.</p>
       <label>URL del proyecto
