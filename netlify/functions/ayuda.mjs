@@ -230,6 +230,14 @@ const RELAY = "https://mi-nevera.netlify.app/api/ayuda";
 /** En Vercel sin clave propia, la IA la pone la versión de Netlify del mismo hogar. */
 const relayUrl = () => (process.env.VERCEL ? process.env.JARVIS_URL || RELAY : "");
 
+/** Recorta en un punto: un texto a medias hace que la IA siga con el tema anterior. */
+function wholeSentences(text, max) {
+  if (text.length <= max) return text;
+  const part = text.slice(0, max);
+  const end = Math.max(part.lastIndexOf(". "), part.lastIndexOf(".\n"));
+  return end > 60 ? part.slice(0, end + 1) : `${part.slice(0, part.lastIndexOf(" "))}.`;
+}
+
 async function chatRelay({ url, question, items, tastes, context, history }) {
   const rule = safetyPrompt(tastes).trim();
   const res = await fetch(url, {
@@ -237,11 +245,11 @@ async function chatRelay({ url, question, items, tastes, context, history }) {
     headers: { "Content-Type": "application/json" },
     signal: AbortSignal.timeout(27000),
     body: JSON.stringify({
-      question: `${rule ? `${rule}\n\n` : ""}(Responde directo, sin saludar ni despedirte.)\n${question}`.slice(0, 1200),
+      question: `${rule ? `${rule}\n\n` : ""}(Responde directo, sin saludar ni despedirte. Si después te piden continuar y ya habías terminado, contesta solo FIN.)\n${question}`.slice(0, 1200),
       items,
       history: [
         ...(context ? [{ role: "user", content: `Datos de la casa: ${context}`.slice(0, 800) }, { role: "assistant", content: "Entendido." }] : []),
-        ...history.slice(-8),
+        ...history.slice(-4).map((m) => ({ ...m, content: wholeSentences(m.content, 350) })),
       ],
     }),
   });
@@ -249,7 +257,7 @@ async function chatRelay({ url, question, items, tastes, context, history }) {
   const data = await res.json();
   // "casa" es su respuesta de emergencia: aquí hay una mejor.
   if (data.source !== "ia" || !data.reply) throw new Error("relevo sin IA");
-  const own = parseAi(data.reply);
+  const own = parseAi(String(data.reply).replace(/\s*\bFIN\b[.*]*\s*(?=<!--|$)/g, ""));
   // Ese sitio agrega recetas genéricas: solo valen las que la respuesta menciona.
   const told = own.reply.toLowerCase();
   const recipes = normalizeRecipes(data.recipes).filter((x) => told.includes(x.name.toLowerCase()));

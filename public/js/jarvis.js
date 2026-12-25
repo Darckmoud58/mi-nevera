@@ -66,8 +66,11 @@ export function forbiddenIn(text, tastes = {}) {
   for (const id of banned) if (INGREDIENTS[id]) [INGREDIENTS[id].label, ...INGREDIENTS[id].aliases].forEach((w) => words.add(clean(w)));
   for (const a of ALLERGIES) if (allergies.includes(a.id)) a.words.split(",").forEach((w) => words.add(clean(w)));
   avoid.split(/[,;\n]| y /).forEach((w) => words.add(clean(w)));
-  // "sin huevo" no es un problema.
-  const body = ` ${clean(text)} `.replace(/ sin \S+/g, " ");
+  // "sin huevo" o "no puedo sugerir huevo" no es un problema. Se mira frase por frase.
+  const safe = String(text)
+    .split(/[\n.;!?]+/)
+    .filter((part) => !/\b(prohibid|evit|alergi|no puedo|no pueden|no lleva|no contiene|no us|en lugar de|en vez de)/.test(clean(part)));
+  const body = ` ${clean(safe.join(" | "))} `.replace(/ sin (usar |agregar |nada de )?\S+/g, " ");
   const hits = [...words].filter((w) => w.length > 2 && new RegExp(` ${w}(s|es)? `).test(body));
   return hits.filter((w) => !hits.some((x) => x !== w && w.startsWith(x)));
 }

@@ -32,6 +32,10 @@ test("detecta lo que hay que evitar", () => {
   assert.deepEqual(forbiddenIn("Omelette con dos huevos", { allergies: ["huevo"] }), ["huevo"]);
   assert.deepEqual(forbiddenIn("Agrega kiwi", { avoid: "kiwi" }), ["kiwi"]);
   assert.deepEqual(forbiddenIn("Panqué sin huevo", { avoid: "huevo" }), []);
+  const fish = { allergies: ["pescado"] };
+  assert.deepEqual(forbiddenIn("Pasta sin usar pescado.", fish), []);
+  assert.deepEqual(forbiddenIn("No puedo sugerirles pescado por la alergia.", fish), []);
+  assert.deepEqual(forbiddenIn("No puedo darles camarón.\n- 500 g de pescado", fish), ["pescado"]);
   assert.deepEqual(forbiddenIn("Arroz blanco", { allergies: ["huevo"] }), []);
 });
 
@@ -94,4 +98,14 @@ test("no agrega recetas ajenas a la pregunta", async () => {
   assert.equal(menu.data.recipes.length, 0);
   const tacos = await ask({ question: "Dame una receta de tacos", items }, { quota_guest: ok(true), "netlify.app": ok({ source: "ia", reply: "**Tacos de papa** Ingredientes: papa", recipes: cards }) });
   assert.deepEqual(tacos.data.recipes.map((x) => x.name), ["Tacos de papa"]);
+});
+
+test("limpia el cierre y no manda historial a medias", async () => {
+  const long = "Primera frase completa que explica algo de la cocina de esta casa. " + "palabra ".repeat(90);
+  const { data, calls } = await ask(
+    { question: "¿Capital de Francia?", items, history: [{ role: "user", content: "hola" }, { role: "jarvis", content: long }] },
+    { quota_guest: ok(true), "netlify.app": ok({ source: "ia", reply: "París.\n\nFIN", recipes: [] }) }
+  );
+  assert.equal(data.reply, "París.");
+  assert.equal(calls.at(-1).body.history.at(-1).content, "Primera frase completa que explica algo de la cocina de esta casa.");
 });
