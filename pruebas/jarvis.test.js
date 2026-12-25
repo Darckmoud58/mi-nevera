@@ -85,3 +85,13 @@ test("sin cuota no gasta IA, y si la IA cae responde de casa", async () => {
   assert.equal(down.data.source, "casa");
   assert.equal(down.data.recipes.length, 3);
 });
+
+test("no agrega recetas ajenas a la pregunta", async () => {
+  const cards = [{ name: "Quesadillas", have: [], missing: ["Queso"] }, { name: "Tacos de papa", have: [], missing: ["Papa"] }];
+  const wine = await ask({ question: "¿Cómo quito una mancha de vino?", items }, { quota_guest: ok(true), "netlify.app": ok({ source: "ia", reply: "Con sal.", recipes: cards }) });
+  assert.equal(wine.data.recipes.length, 0);
+  const menu = await ask({ question: "¿Qué toca comer mañana según el menú?", items }, { quota_guest: ok(true), "netlify.app": ok({ source: "ia", reply: "Arroz con pollo.", recipes: cards }) });
+  assert.equal(menu.data.recipes.length, 0);
+  const tacos = await ask({ question: "Dame una receta de tacos", items }, { quota_guest: ok(true), "netlify.app": ok({ source: "ia", reply: "**Tacos de papa** Ingredientes: papa", recipes: cards }) });
+  assert.deepEqual(tacos.data.recipes.map((x) => x.name), ["Tacos de papa"]);
+});

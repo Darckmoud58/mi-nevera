@@ -237,7 +237,7 @@ async function chatRelay({ url, question, items, tastes, context, history }) {
     headers: { "Content-Type": "application/json" },
     signal: AbortSignal.timeout(27000),
     body: JSON.stringify({
-      question: `${rule ? `${rule}\n\n` : ""}${question}`.slice(0, 1200),
+      question: `${rule ? `${rule}\n\n` : ""}(Responde directo, sin saludar ni despedirte.)\n${question}`.slice(0, 1200),
       items,
       history: [
         ...(context ? [{ role: "user", content: `Datos de la casa: ${context}`.slice(0, 800) }, { role: "assistant", content: "Entendido." }] : []),
@@ -250,7 +250,10 @@ async function chatRelay({ url, question, items, tastes, context, history }) {
   // "casa" es su respuesta de emergencia: aquí hay una mejor.
   if (data.source !== "ia" || !data.reply) throw new Error("relevo sin IA");
   const own = parseAi(data.reply);
-  return { reply: own.reply, recipes: own.recipes.length ? own.recipes : normalizeRecipes(data.recipes) };
+  // Ese sitio agrega recetas genéricas: solo valen las que la respuesta menciona.
+  const told = own.reply.toLowerCase();
+  const recipes = normalizeRecipes(data.recipes).filter((x) => told.includes(x.name.toLowerCase()));
+  return { reply: own.reply, recipes };
 }
 
 async function askModel(messages) {
@@ -345,7 +348,7 @@ function safetyPrompt(tastes) {
 function systemPrompt(items, tastes, context) {
   return `${safetyPrompt(tastes)}Eres Jarvis, el asistente de la nevera de esta casa. Español mexicano, cálido, claro.
 Hablas con toda la familia. NUNCA uses nombres propios (ni Mario ni ningún otro) salvo que la persona se presente en el mensaje.
-Di "en casa", "ustedes", "la nevera". No saludes como si hablaras con una sola persona.
+Di "en casa", "ustedes", "la nevera". Responde directo, sin saludar ni despedirte en cada mensaje.
 
 Formato OBLIGATORIO. El chat sí respeta saltos de línea y listas:
 - Párrafos cortos, cada uno en su línea.
@@ -491,7 +494,7 @@ export default async (req) => {
       if (!answer.reply && !answer.recipes.length) throw new Error("respuesta vacía");
       let recipes = answer.recipes.filter((r) => !forbiddenIn([r.name, r.how, ...r.have, ...r.missing].join(" . "), tastes).length);
       // Tarjetas propias solo si la IA no escribió ya la receta.
-      if (!recipes.length && wantsRecipes(question) && !/ingredientes/i.test(answer.reply)) recipes = suggestRecipes(raw, 3, tastes);
+      if (!recipes.length && wantsRecipes(question) && !/men[uú]|\btoca\b/i.test(question) && !/ingredientes/i.test(answer.reply)) recipes = suggestRecipes(raw, 3, tastes);
       const risky = forbiddenIn(answer.reply, tastes);
       const warning = risky.length ? `**Revisen esto:** la respuesta menciona ${risky.join(", ")}, que puede llevar algo que en casa piden evitar.\n\n` : "";
       return json({ reply: `${warning}${answer.reply || "Estas opciones les pueden gustar:"}`, source: "ia", recipes });
