@@ -697,6 +697,16 @@ export function render() {
   renderPrices();
 }
 
+/** Lo que viene en el menú, para que Jarvis lo sepa. */
+export function menuContext() {
+  const s = settings();
+  const next = active()
+    .sort((a, b) => a.day.localeCompare(b.day) || SLOTS.findIndex((x) => x.id === a.slot) - SLOTS.findIndex((x) => x.id === b.slot))
+    .slice(0, 9)
+    .map((m) => `${m.day} ${SLOTS.find((x) => x.id === m.slot)?.name.toLowerCase()}: ${recipeById(m.recipeId).name}`);
+  return `Comen ${s.people} personas.${next.length ? ` Presupuesto semanal: $${s.budget}. Menú: ${next.join("; ")}.` : " No hay menú de la semana."}`;
+}
+
 /** Lo que Jarvis debe respetar al sugerir comida. */
 export function tastes() {
   const s = settings();

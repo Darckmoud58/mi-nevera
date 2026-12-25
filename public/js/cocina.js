@@ -362,7 +362,7 @@ export function suggestRecipes(items, limit = 3, tastes = {}) {
   return allowedRecipes(tastes).map((recipe) => {
     const missing = missingFor([{ recipe, people: BASE_PEOPLE }], stock).map((m) => m.ing.label);
     const have = recipe.needs.map((n) => INGREDIENTS[n.ing].label).filter((l) => !missing.includes(l));
-    return { id: recipe.id, name: recipe.name, time: `${recipe.minutes} min`, how: recipe.steps[0], have, missing };
+    return { id: recipe.id, name: recipe.name, time: `${recipe.minutes} min`, how: recipe.steps[0], steps: recipe.steps, have, missing };
   })
     .sort((a, b) => a.missing.length - b.missing.length || b.have.length - a.have.length)
     .slice(0, limit);

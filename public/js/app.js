@@ -71,6 +71,7 @@ import {
   openPrice,
   render as renderKitchen,
   tastes,
+  menuContext,
 } from "./menu.js";
 import {
   clone,
@@ -1490,7 +1491,7 @@ function bind() {
     toast("En este hogar solo puedes consultar");
     return false;
   };
-  const shared = { tastes, items: () => state.items, save, toast, setView, putOnShopList, canChange, canEdit, house: () => (state.houseReady ? getHousehold()?.id || "" : "") };
+  const shared = { tastes, menuContext, items: () => state.items, save, toast, setView, putOnShopList, canChange, canEdit, house: () => (state.houseReady ? getHousehold()?.id || "" : "") };
   bindMenu(shared);
   bindChat(shared);
 }

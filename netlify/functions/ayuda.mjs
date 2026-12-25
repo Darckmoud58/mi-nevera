@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { ALLERGIES, ALL_PROTEINS, suggestRecipes } from "../../public/js/cocina.js";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../public/js/config.js";
+import { answerHere, forbiddenIn, localReply, wantsRecipes } from "../../public/js/jarvis.js";
 
 const cors = {
   "Content-Type": "application/json; charset=utf-8",
@@ -17,15 +19,8 @@ function daysUntil(dateStr) {
   return Math.round((b - a) / 86400000);
 }
 
-function fold(text) {
-  return String(text || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-}
-
 function snapshot(items) {
-  return (items || []).slice(0, 120).map((item) => {
+  return [...(items || [])].filter((i) => i && i.name).sort((a, b) => (Number(b.qty) > 0) - (Number(a.qty) > 0)).slice(0, 120).map((item) => {
     const qty = Number(item.qty || 0);
     const days = daysUntil(item.expiry);
     let estado = qty > 0 ? "hay" : "no hay";
@@ -46,14 +41,6 @@ function snapshot(items) {
   });
 }
 
-function usable(items) {
-  return items.filter((i) => i.hay && i.estado !== "caduco");
-}
-
-function wantsRecipes(q) {
-  return /receta|cocin|facil|almorz|cenar|desayun|prepar|enchilada|comida|que como|platillo|menu|cocinar|hacer de comer|que se te antoja/.test(q);
-}
-
 function normalizeRecipes(list) {
   if (!Array.isArray(list)) return [];
   return list.slice(0, 4).map((recipe, index) => ({
@@ -68,7 +55,8 @@ function normalizeRecipes(list) {
 
 function parseAi(text) {
   const raw = String(text || "").trim();
-  const block = raw.match(/<!--RECIPES\s*([\s\S]*?)-->/i);
+  // El bloque puede llegar sin cerrar si la respuesta se cortó: nunca se muestra.
+  const block = raw.match(/<!--\s*RECIPES\s*([\s\S]*?)(?:-->|$)/i);
   if (block) {
     const reply = raw.replace(block[0], "").trim();
     try {
@@ -110,6 +98,7 @@ async function chatOpenAI({ url, key, model, messages, extraHeaders = {} }) {
       "Content-Type": "application/json",
       ...extraHeaders,
     },
+    signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       model,
       temperature: 0.7,
@@ -126,15 +115,14 @@ async function chatOpenAI({ url, key, model, messages, extraHeaders = {} }) {
 }
 
 async function tryOpenAIModels(url, key, messages, extraHeaders) {
-  const preferred = process.env.AI_MODEL;
-  const models = [...new Set([preferred, "gpt-4o-mini", "gpt-5-mini", "gpt-4.1-mini", "openai/gpt-4o-mini"].filter(Boolean))];
+  const models = [...new Set([process.env.AI_MODEL, "gpt-4o-mini", "gpt-4.1-mini"].filter(Boolean))];
   let last;
   for (const model of models) {
     try {
       return await chatOpenAI({ url, key, model, messages, extraHeaders });
     } catch (error) {
       last = error;
-      if (!/404|400|model|not found|invalid/i.test(String(error.message))) throw error;
+      if (!/^(400|404)/.test(String(error.message))) throw error;
     }
   }
   throw last || new Error("sin modelo");
@@ -142,7 +130,7 @@ async function tryOpenAIModels(url, key, messages, extraHeaders) {
 
 async function chatGemini({ base, key, messages }) {
   const preferred = process.env.AI_MODEL;
-  const models = [...new Set([preferred, "gemini-2.0-flash", "gemini-2.5-flash", "gemini-flash-latest"].filter(Boolean))];
+  const models = [...new Set([preferred, "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"].filter(Boolean))];
   const system = messages.find((m) => m.role === "system")?.content || "";
   const contents = messages
     .filter((m) => m.role !== "system")
@@ -158,6 +146,8 @@ async function chatGemini({ base, key, messages }) {
       last = "sin texto";
     } catch (error) {
       last = String(error.message || error);
+      // Con la clave rechazada, otro modelo no lo arregla.
+      if (/^(401|403)/.test(last)) break;
     }
   }
   throw new Error(last);
@@ -178,9 +168,8 @@ function looksCut(text, finishReason) {
   if (finishReason === "MAX_TOKENS") return true;
   const t = String(text || "").trim();
   if (!t) return true;
-  if (/\*\*$/.test(t) || /[:(\-–,]$/.test(t)) return true;
+  if (/[:(\-–,]$/.test(t)) return true;
   if ((t.match(/\*\*/g) || []).length % 2 === 1) return true;
-  if (t.length < 220 && /receta|espagueti|boloñesa|ingrediente|prepara/i.test(t)) return true;
   return false;
 }
 
@@ -198,6 +187,7 @@ async function geminiOnce({ base, key, model, system, contents }) {
       "Content-Type": "application/json",
       "x-goog-api-key": key,
     },
+    signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents,
@@ -234,6 +224,33 @@ async function geminiComplete({ base, key, model, system, contents }) {
   }
   if (!text) throw new Error("sin texto");
   return text;
+}
+
+const RELAY = "https://mi-nevera.netlify.app/api/ayuda";
+/** En Vercel sin clave propia, la IA la pone la versión de Netlify del mismo hogar. */
+const relayUrl = () => (process.env.VERCEL ? process.env.JARVIS_URL || RELAY : "");
+
+async function chatRelay({ url, question, items, tastes, context, history }) {
+  const rule = safetyPrompt(tastes).trim();
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(27000),
+    body: JSON.stringify({
+      question: `${rule ? `${rule}\n\n` : ""}${question}`.slice(0, 1200),
+      items,
+      history: [
+        ...(context ? [{ role: "user", content: `Datos de la casa: ${context}`.slice(0, 800) }, { role: "assistant", content: "Entendido." }] : []),
+        ...history.slice(-8),
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`relevo ${res.status}`);
+  const data = await res.json();
+  // "casa" es su respuesta de emergencia: aquí hay una mejor.
+  if (data.source !== "ia" || !data.reply) throw new Error("relevo sin IA");
+  const own = parseAi(data.reply);
+  return { reply: own.reply, recipes: own.recipes.length ? own.recipes : normalizeRecipes(data.recipes) };
 }
 
 async function askModel(messages) {
@@ -293,36 +310,6 @@ async function askModel(messages) {
   throw new Error(lastError);
 }
 
-function localFridge(question, items) {
-  const q = fold(question);
-  const hay = usable(items);
-  const caducos = items.filter((i) => i.estado === "caduco");
-  const pronto = items.filter((i) => i.estado === "por caducar");
-  const names = (list) => list.map((i) => i.nombre).join(", ");
-
-  if (/caduc|tirar|vence|pasad/.test(q)) {
-    if (!caducos.length && !pronto.length) return "Hoy no veo nada caducado en el registro.";
-    return [caducos.length ? `Ya no conviene: ${names(caducos)}.` : "", pronto.length ? `Úsalo pronto: ${names(pronto)}.` : ""].join(" ").trim();
-  }
-  if (/que hay|inventario|que tenemos/.test(q)) {
-    return hay.length ? `En la nevera hay: ${names(hay)}.` : "En el registro no hay productos vigentes.";
-  }
-  if (/hay |tenemos |queda /.test(q)) {
-    const words = q.split(/\s+/).filter((w) => w.length > 3);
-    const hits = items.filter((i) => words.some((w) => fold(i.nombre).includes(w)));
-    if (hits.length) {
-      return hits
-        .map((i) => {
-          if (i.estado === "caduco") return `${i.nombre}: mejor no, ya caducó.`;
-          if (!i.hay) return `${i.nombre}: no hay.`;
-          return `${i.nombre}: sí hay, en ${i.ubicacion || "la nevera"}.`;
-        })
-        .join(" ");
-    }
-  }
-  return null;
-}
-
 /** Alergias y gustos del hogar, validados: solo valores conocidos y texto corto. */
 function readTastes(raw) {
   const list = (value, known) => (Array.isArray(value) ? value.filter((x) => known.includes(x)) : []);
@@ -334,13 +321,28 @@ function readTastes(raw) {
   };
 }
 
+/** Turnos alternados. La pregunta actual va aparte. */
+function readHistory(raw) {
+  const out = [];
+  for (const m of Array.isArray(raw) ? raw.slice(-12) : []) {
+    if (!m || !m.content) continue;
+    const role = m.role === "jarvis" || m.role === "assistant" ? "assistant" : "user";
+    const turn = { role, content: String(m.content).slice(0, 800) };
+    if (out.at(-1)?.role === role) out[out.length - 1] = turn;
+    else out.push(turn);
+  }
+  if (out.at(-1)?.role === "user") out.pop();
+  while (out[0]?.role === "assistant") out.shift();
+  return out;
+}
+
 function safetyPrompt(tastes) {
   const names = ALLERGIES.filter((a) => tastes.allergies.includes(a.id)).map((a) => a.name);
   if (!names.length && !tastes.avoid.trim()) return "";
   return `REGLA DE SEGURIDAD: en este hogar hay alergias o alimentos que evitar: ${[...names, tastes.avoid].filter(Boolean).join(", ")}. Nunca sugieras recetas, ingredientes ni sustitutos que los contengan. Recuerda revisar etiquetas.\n\n`;
 }
 
-function systemPrompt(items, tastes) {
+function systemPrompt(items, tastes, context) {
   return `${safetyPrompt(tastes)}Eres Jarvis, el asistente de la nevera de esta casa. Español mexicano, cálido, claro.
 Hablas con toda la familia. NUNCA uses nombres propios (ni Mario ni ningún otro) salvo que la persona se presente en el mensaje.
 Di "en casa", "ustedes", "la nevera". No saludes como si hablaras con una sola persona.
@@ -365,7 +367,7 @@ Si sugieres recetas, di qué ya hay y qué faltaría. Máximo 2 recetas concreta
 
 Si no hay recetas, no pongas ese bloque.
 No des consejos médicos ni ayuda ilegal.
-Inventario:
+${context ? `Datos de la casa: ${context}\n` : ""}Inventario:
 ${JSON.stringify(items).slice(0, 7000)}`;
 }
 
@@ -383,13 +385,33 @@ async function whoAsks(req) {
 
 const recent = new Map();
 
+function tooFast(id, limit) {
+  const now = Date.now();
+  const hits = (recent.get(id) || []).filter((t) => now - t < 600000);
+  if (hits.length >= limit) return true;
+  if (recent.size > 5000) recent.clear();
+  recent.set(id, [...hits, now]);
+  return false;
+}
+
+/** Sin cuenta: pocas preguntas al día por conexión y un tope para todos. Si la base no responde, no se gasta IA. */
+async function guestAllowed(req) {
+  const ip = req.headers.get("x-real-ip") || (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "sin-ip";
+  const key = createHash("sha256").update(`mi-nevera:${todayISO()}:${ip}`).digest("hex").slice(0, 32);
+  if (tooFast(key, 8)) return false;
+  const apikey = process.env.SUPABASE_ANON_KEY || SUPABASE_ANON_KEY;
+  const res = await fetch(`${process.env.SUPABASE_URL || SUPABASE_URL}/rest/v1/rpc/use_ai_quota_guest`, {
+    method: "POST",
+    headers: { apikey, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_key: key }),
+    signal: AbortSignal.timeout(8000),
+  }).catch(() => null);
+  return Boolean(res?.ok) && (await res.json()) === true;
+}
+
 /** Límite corto en memoria y límite diario en la base (patch-menu-precios.sql). */
 async function withinLimit(user) {
-  const now = Date.now();
-  const hits = (recent.get(user.id) || []).filter((t) => now - t < 600000);
-  if (hits.length >= 20) return false;
-  recent.set(user.id, [...hits, now]);
-  if (recent.size > 5000) recent.clear();
+  if (tooFast(user.id, 20)) return false;
   const res = await fetch(`${user.url}/rest/v1/rpc/use_ai_quota`, {
     method: "POST",
     headers: { apikey: user.apikey, Authorization: `Bearer ${user.token}`, "Content-Type": "application/json" },
@@ -411,7 +433,8 @@ export default async (req) => {
             process.env.OPENAI_API_KEY ||
             process.env.GROQ_API_KEY ||
             process.env.GEMINI_API_KEY ||
-            process.env.OPENROUTER_API_KEY
+            process.env.OPENROUTER_API_KEY ||
+            relayUrl()
         ),
       }),
       { headers: cors }
@@ -425,49 +448,56 @@ export default async (req) => {
     return new Response(JSON.stringify({ error: "La consulta es demasiado grande." }), { status: 413, headers: cors });
   }
   try {
-    const user = await whoAsks(req).catch(() => undefined);
-    if (user === undefined) {
-      return new Response(JSON.stringify({ error: "El servidor de cuentas no responde. Intenta más tarde." }), { status: 503, headers: cors });
-    }
-    if (!user) {
-      return new Response(JSON.stringify({ error: "Entra a tu cuenta para platicar con Jarvis." }), { status: 401, headers: cors });
-    }
-    if (!(await withinLimit(user))) {
-      return new Response(JSON.stringify({ error: "Ya fueron muchas preguntas por ahora. Intenta más tarde." }), { status: 429, headers: cors });
-    }
+    const hasSession = Boolean(req.headers.get("authorization"));
+    const user = hasSession ? await whoAsks(req).catch(() => null) : null;
     const body = await req.json();
     const question = String(body.question || "").trim().slice(0, 1200);
     if (!question) {
       return new Response(JSON.stringify({ error: "Falta la pregunta" }), { status: 400, headers: cors });
     }
-    const items = snapshot(Array.isArray(body.items) ? body.items : []);
+    const raw = (Array.isArray(body.items) ? body.items : []).filter((i) => i && typeof i === "object" && i.name).slice(0, 400);
+    const items = snapshot(raw);
     const tastes = readTastes(body.tastes);
-    const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
-    const messages = [
-      { role: "system", content: systemPrompt(items, tastes) },
-      ...history
-        .filter((m) => m && m.role && m.content)
-        .map((m) => ({
-          role: m.role === "jarvis" || m.role === "assistant" ? "assistant" : "user",
-          content: String(m.content).slice(0, 800),
-        })),
-      { role: "user", content: question },
-    ];
+    const context = `Hoy es ${todayISO()}. ${String(body.context || "").replace(/\s+/g, " ")}`.trim().slice(0, 740);
+    const history = readHistory(body.history);
+    const json = (data) => new Response(JSON.stringify(data), { headers: cors });
+    const atHome = (why) => {
+      const found = answerHere(question, raw, tastes);
+      return json({ reply: found ? found.reply : why, source: "casa", recipes: found?.recipes || [] });
+    };
+
+    // Lo que está en el inventario no necesita IA.
+    const known = localReply(question, raw);
+    if (known && !/chiste/i.test(question)) return json({ reply: known, source: "casa", recipes: [] });
+
+    const allowed = user ? await withinLimit(user) : await guestAllowed(req);
+    if (!allowed) return atHome(user ? "Ya fueron muchas preguntas por hoy. Mañana seguimos platicando." : "Se acabaron las preguntas sin cuenta por hoy. Entren con su cuenta desde Hogar para seguir.");
 
     try {
-      const parsed = parseAi(await askModel(messages));
-      let recipes = parsed.recipes;
-      if (!recipes.length && wantsRecipes(fold(question))) {
-        recipes = suggestRecipes(body.items, 3, tastes);
+      let answer = null;
+      try {
+        answer = parseAi(
+          await askModel([
+            { role: "system", content: systemPrompt(items, tastes, context) },
+            ...history,
+            { role: "user", content: question },
+          ])
+        );
+      } catch (error) {
+        const url = relayUrl();
+        if (!url) throw error;
+        answer = await chatRelay({ url, question, items: raw.slice(0, 120), tastes, context, history });
       }
-      return new Response(JSON.stringify({ reply: parsed.reply, source: "ia", recipes }), { headers: cors });
-    } catch {
-      const fridge = localFridge(question, items);
-      const recipes = wantsRecipes(fold(question)) ? suggestRecipes(Array.isArray(body.items) ? body.items : [], 3, tastes) : [];
-      const reply = recipes.length
-        ? "Con lo que hay en casa, esto es lo más cercano:"
-        : fridge || "Ahora no tengo conexión con la IA. Puedo ayudar con recetas, qué hay en casa y qué caduca.";
-      return new Response(JSON.stringify({ reply, source: "casa", recipes }), { headers: cors });
+      if (!answer.reply && !answer.recipes.length) throw new Error("respuesta vacía");
+      let recipes = answer.recipes.filter((r) => !forbiddenIn([r.name, r.how, ...r.have, ...r.missing].join(" . "), tastes).length);
+      // Tarjetas propias solo si la IA no escribió ya la receta.
+      if (!recipes.length && wantsRecipes(question) && !/ingredientes/i.test(answer.reply)) recipes = suggestRecipes(raw, 3, tastes);
+      const risky = forbiddenIn(answer.reply, tastes);
+      const warning = risky.length ? `**Revisen esto:** la respuesta menciona ${risky.join(", ")}, que puede llevar algo que en casa piden evitar.\n\n` : "";
+      return json({ reply: `${warning}${answer.reply || "Estas opciones les pueden gustar:"}`, source: "ia", recipes });
+    } catch (error) {
+      console.error("ayuda ia", String(error?.message || error).slice(0, 200));
+      return atHome("La IA no respondió esta vez. Intenten de nuevo en un minuto.");
     }
   } catch (error) {
     console.error("ayuda", error);

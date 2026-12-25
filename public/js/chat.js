@@ -1,6 +1,6 @@
 import { getAccessToken } from "./cloud.js";
 import { escapeHtml } from "./catalogo.js";
-import { suggestRecipes } from "./cocina.js";
+import { answerHere } from "./jarvis.js";
 
 const $ = (id) => document.getElementById(id);
 /** Lo que Jarvis necesita de la app: items(), putOnShopList(), save(), ctx.toast(). */
@@ -43,9 +43,9 @@ function formatChatHtml(text) {
     .replace(/\r\n/g, "\n")
     .replace(/[ \t]+\*[ \t]+\*\*/g, "\n- **")
     .replace(/([^\n])(\d+)\.\s+\*\*/g, "$1\n$2. **")
-    .replace(/\*\*$/g, "")
+    .replace(/^#{1,4}\s+(.+)$/gm, "**$1**")
     .trim();
-  const escaped = escapeHtml(cleaned).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const escaped = escapeHtml(cleaned).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\*\*/g, "");
   const lines = escaped.split("\n");
   const out = [];
   let list = "";
@@ -56,7 +56,7 @@ function formatChatHtml(text) {
   };
   for (const line of lines) {
     const ul = line.match(/^\s*(?:[-•]|\*)\s+(.+)/);
-    const ol = line.match(/^\s*\d+\.\s+(.+)/);
+    const ol = line.match(/^\s*(\d+)\.\s+(.+)/);
     if (ul) {
       if (list !== "ul") {
         closeList();
@@ -70,7 +70,7 @@ function formatChatHtml(text) {
         out.push("<ol>");
         list = "ol";
       }
-      out.push(`<li>${ol[1]}</li>`);
+      out.push(`<li value="${Number(ol[1])}">${ol[2]}</li>`);
     } else if (!line.trim()) {
       closeList();
     } else {
@@ -108,9 +108,10 @@ function addRecipeCards(recipes) {
         : `<button type="button" class="tiny buy" data-add-missing="" data-recipe="${escapeHtml(recipe.name)}">Sí, la hago · ya tienes todo</button>`;
       return `<article class="recipe-card">
         <h3>${escapeHtml(recipe.name)}</h3>
-        <p class="recipe-meta">${escapeHtml(recipe.time || "fácil")} · ${escapeHtml(recipe.how || "")}</p>
+        <p class="recipe-meta">${escapeHtml(recipe.time || "fácil")}${recipe.steps?.length ? "" : ` · ${escapeHtml(recipe.how || "")}`}</p>
         ${have.length ? `<p>Ya hay: ${escapeHtml(have.join(", "))}</p>` : `<p>Hoy no tienes estos ingredientes.</p>`}
         ${missing.length ? `<p>Faltaría: <strong>${escapeHtml(missing.join(", "))}</strong></p>` : `<p>No falta nada.</p>`}
+        ${recipe.steps?.length ? `<details><summary>Ver receta</summary><ol>${recipe.steps.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ol></details>` : ""}
         ${btn}
       </article>`;
     })
@@ -139,46 +140,49 @@ function addRecipeCards(recipes) {
   $("chatLog").scrollTop = $("chatLog").scrollHeight;
 }
 
+let busy = false;
+
 async function onChatSubmit(event) {
   event.preventDefault();
   const question = $("chatInput").value.trim();
-  if (!question) return;
+  if (!question || busy) return;
+  busy = true;
   $("chatInput").value = "";
-  addBubble("me", question);
-  chatHistory.push({ role: "user", content: question });
-  const wait = addBubble("jarvis busy", "Ya te leo…");
+  const mine = addBubble("me", question);
+  const wait = addBubble("jarvis busy", "Déjame ver…");
   $("chatSend").disabled = true;
+  const show = (text) => {
+    wait.classList.remove("busy");
+    wait.innerHTML = formatChatHtml(text);
+  };
   try {
-    const token = await getAccessToken();
-    if (!token) {
-      wait.classList.remove("busy");
-      wait.textContent = "Sin cuenta puedo sugerir recetas con lo que hay. Para platicar de lo demás, entren desde Hogar.";
-      addRecipeCards(suggestRecipes(ctx.items(), 3, ctx.tastes()));
-      return;
-    }
+    const token = await getAccessToken().catch(() => "");
     const res = await fetch("/api/ayuda", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      signal: AbortSignal.timeout(55000),
       body: JSON.stringify({
         question,
-        items: ctx.items(),
+        items: ctx.items().map(({ name, category, qty, unit, tracking, expiry, location, zone, minQty }) => ({ name, category, qty, unit, tracking, expiry, location, zone, minQty })),
         tastes: ctx.tastes(),
-        history: chatHistory.slice(-12),
+        context: ctx.menuContext(),
+        history: chatHistory.slice(-10),
       }),
     });
     const data = await res.json();
-    const reply = data.reply || data.error || "Ahora mismo no pude responder. Intenta de nuevo.";
-    wait.classList.remove("busy");
-    if (reply) wait.innerHTML = formatChatHtml(reply);
-    else wait.textContent = "Ahora mismo no pude responder. Intenta de nuevo.";
-    chatHistory.push({ role: "jarvis", content: reply });
+    if (!res.ok || !data.reply) throw new Error(data.error || "sin respuesta");
+    show(data.reply);
     addRecipeCards(data.recipes);
+    chatHistory.push({ role: "user", content: question }, { role: "jarvis", content: data.reply });
   } catch {
-    wait.classList.remove("busy");
-    wait.textContent = "Se me fue la señal. Revisa la red y pregúntame otra vez.";
+    const here = answerHere(question, ctx.items(), ctx.tastes());
+    show(here ? here.reply : navigator.onLine === false ? "No hay internet. Sin conexión puedo decirles qué hay, qué caduca y sugerir recetas." : "No pude responder esta vez. Intenten de nuevo en un minuto.");
+    addRecipeCards(here?.recipes);
   } finally {
+    busy = false;
     $("chatSend").disabled = false;
-    $("chatLog").scrollTop = $("chatLog").scrollHeight;
+    // La respuesta se lee desde el principio, no desde el final.
+    const log = $("chatLog");
+    log.scrollTop += mine.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
   }
 }
-
